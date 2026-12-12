@@ -548,13 +548,14 @@ function tick(now) {
   drawPreview(playing ? playIndex : project.active);
 }
 
-function openModal({ title, cancel = "Cancel", build }) {
+function openModal({ title, heading = true, cancel = "Cancel", build }) {
   return new Promise((resolve) => {
     let settled = false;
     const finish = (value) => {
       if (settled) return;
       settled = true;
       modal.removeEventListener("close", onClose);
+      modal.removeAttribute("aria-label");
       if (modal.open) modal.close();
       resolve(value);
     };
@@ -566,11 +567,14 @@ function openModal({ title, cancel = "Cancel", build }) {
     };
     const body = el("div", { class: "sheet-body stack" });
     const form = el("form", { class: "sheet", onsubmit: (event) => event.preventDefault() }, [
-      el("h2", { text: title }),
+      heading && title ? el("h2", { text: title }) : null,
       body,
     ]);
+    if (!heading && title) modal.setAttribute("aria-label", title);
     build(body, finish);
-    form.append(el("button", { type: "button", class: "ghost", text: cancel, onclick: () => finish(null) }));
+    if (cancel) {
+      form.append(el("button", { type: "button", class: "ghost", text: cancel, onclick: () => finish(null) }));
+    }
     modal.replaceChildren(form);
     modal.addEventListener("close", onClose);
     modal.showModal();
@@ -713,8 +717,9 @@ async function openColorMenu() {
   let baselineColor = project.color;
   return openModal({
     title: "Color",
-    cancel: "Done",
-    build(body) {
+    heading: false,
+    cancel: null,
+    build(body, finish) {
       const wheel = el("canvas", { id: "color-wheel", width: "280", height: "280" });
       const slider = el("input", {
         id: "color-value",
@@ -933,8 +938,9 @@ async function openColorMenu() {
       body.append(
         el("div", { class: "wheel-wrap" }, [wheel]),
         el("div", { class: "compare-chip", role: "img", "aria-label": "New color on top, current color below" }, [chipNew, chipOld]),
-        el("label", { class: "fps", text: "Brightness" }, [slider]),
+        el("label", { class: "brightness", text: "Brightness" }, [slider]),
         hex,
+        el("button", { type: "button", class: "ghost", text: "Done", onclick: () => finish(null) }),
         el("button", {
           type: "button",
           class: "primary",

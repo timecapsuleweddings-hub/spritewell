@@ -576,6 +576,14 @@ button[aria-pressed="true"] {
   padding: 0;
 }
 .frame-actions #onion .icon { margin: 0 auto; }
+.brightness {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 14px;
+}
 #color-value {
   -webkit-appearance: none;
   appearance: none;

@@ -156,6 +156,17 @@ test("the phone chrome is one tool row above a frames bar", () => {
   assert.match(main, /hsvToRgb\(hue, dist \/ radius, hsv\.v\)/);
   assert.match(main, /linear-gradient\(90deg, #000000/);
   assert.match(main, /id: "color-loupe"/);
+  const menu = main.slice(main.indexOf("async function openColorMenu"), main.indexOf("async function exportSaved"));
+  assert.match(menu, /heading: false/);
+  assert.match(menu, /cancel: null/);
+  const laidOut = menu.slice(menu.indexOf("body.append"));
+  const order = ["wheel-wrap", "compare-chip", "brightness", 'text: "Done"', "Save current color", "Saved colors"];
+  let at = 0;
+  for (const part of order) {
+    const next = laidOut.indexOf(part, at);
+    assert.ok(next > at, part);
+    at = next;
+  }
 });
 
 test("undo and redo swap direction and clear the other stack", () => {
