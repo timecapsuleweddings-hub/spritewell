@@ -1,0 +1,999 @@
+// Screens, chrome, preview, and file dialogs. Drawing itself lives in editor.js.
+
+import { createEditor } from "./editor.js";
+import { parsePaletteFile, toGpl, toHexFile } from "./palette-file.js";
+import { canvasToBlob, frameCanvas, framesFromSheet, placedFrame, readImageFile, shareOrDownload, sheetCanvas } from "./png.js";
+import { MAX_EDGE, MAX_FRAMES, clamp, parseHexColor } from "./pixels.js";
+import { createProject, frameFilename, paletteFilename, sheetFilename } from "./project.js";
+import { deleteProject, listProjects, saveProject } from "./store.js";
+
+const $ = (selector) => document.querySelector(selector);
+const modal = $("#modal");
+const editor = createEditor($("#view"), onEditorChange);
+
+let screen = "home";
+let dirty = false;
+let saveTimer = 0;
+let saveLabel = "Saved";
+let frameSig = "";
+let playing = false;
+let playIndex = 0;
+let playAcc = 0;
+let playStamp = 0;
+let previewDirty = true;
+
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value == null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
+    else if (value === true) node.setAttribute(key, "");
+    else node.setAttribute(key, String(value));
+  }
+  for (const child of [].concat(children)) {
+    if (child == null || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function toast(message) {
+  const node = $("#toast");
+  node.textContent = message;
+  node.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => {
+    node.hidden = true;
+  }, 2400);
+}
+
+function age(timestamp) {
+  const seconds = Math.max(0, Math.round((Date.now() - timestamp) / 1000));
+  if (seconds < 10) return "just now";
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 36) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 14) return `${days}d ago`;
+  return new Date(timestamp).toLocaleDateString();
+}
+
+function markDirty() {
+  if (!editor.project) return;
+  dirty = true;
+  saveLabel = "Saving";
+  paintStatus();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    void flush();
+  }, 350);
+}
+
+async function flush() {
+  if (!dirty || !editor.project) return;
+  dirty = false;
+  try {
+    await saveProject(editor.project);
+  } catch {
+    dirty = true;
+    saveLabel = "Not saved";
+    paintStatus();
+    toast("Could not save on this device");
+    return;
+  }
+  if (dirty) {
+    await flush();
+    return;
+  }
+  saveLabel = "Saved";
+  paintStatus();
+}
+
+async function show(next, { replace = false, historyMode = "push" } = {}) {
+  if (screen === "editor" && next !== "editor") {
+    playing = false;
+    updatePlayButton();
+    editor.settle();
+    clearTimeout(saveTimer);
+    await flush();
+  }
+  screen = next;
+  for (const node of document.querySelectorAll(".screen")) {
+    node.hidden = node.id !== `screen-${next}`;
+  }
+  const project = editor.project;
+  document.title = next === "editor" && project ? `${project.name} · Spritewell` : "Spritewell";
+  if (historyMode === "skip") return;
+  const state = { screen: next };
+  if (replace) history.replaceState(state, "");
+  else history.pushState(state, "");
+}
+
+function paintThumb(canvas, frame, width, height, max) {
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext("2d").putImageData(new ImageData(frame, width, height), 0, 0);
+  const scale = max / Math.max(width, height);
+  canvas.style.width = `${Math.max(1, Math.round(width * scale))}px`;
+  canvas.style.height = `${Math.max(1, Math.round(height * scale))}px`;
+}
+
+async function renderHome() {
+  const list = $("#project-list");
+  let projects = [];
+  try {
+    projects = await listProjects();
+  } catch {
+    list.replaceChildren(el("p", { class: "empty", text: "Could not read saved sprites on this device." }));
+    return;
+  }
+  if (!projects.length) {
+    list.replaceChildren(el("p", { class: "empty", text: "No sprites yet. New ones stay on this device." }));
+    return;
+  }
+  list.replaceChildren();
+  for (const project of projects) {
+    const thumb = el("canvas");
+    paintThumb(thumb, project.frames[0], project.width, project.height, 56);
+    const count = project.frames.length === 1 ? "1 frame" : `${project.frames.length} frames`;
+    list.append(el("article", { class: "project" }, [
+      el("div", { class: "thumb-wrap" }, [thumb]),
+      el("div", { class: "project-meta" }, [
+        el("h3", { text: project.name }),
+        el("p", { text: `${project.width}×${project.height} · ${count} · ${age(project.updatedAt)}` }),
+      ]),
+      el("div", { class: "project-actions" }, [
+        el("button", { type: "button", class: "primary", text: "Open", onclick: () => openProject(project) }),
+        el("button", { type: "button", text: "Rename", onclick: () => renameProject(project) }),
+        el("button", { type: "button", text: "Delete", onclick: () => removeProject(project) }),
+      ]),
+    ]));
+  }
+}
+
+async function openProject(project, { replace = false, save = false } = {}) {
+  playing = false;
+  playIndex = project.active || 0;
+  playAcc = 0;
+  frameSig = "";
+  await show("editor", { replace });
+  editor.setProject(project);
+  editor.fit();
+  refreshAll();
+  if (save) markDirty();
+}
+
+async function renameProject(project) {
+  const name = await askText("Rename sprite", project.name);
+  if (!name || name === project.name) return;
+  project.name = name;
+  try {
+    await saveProject(project);
+  } catch {
+    toast("Could not rename that sprite");
+    return;
+  }
+  await renderHome();
+}
+
+async function removeProject(project) {
+  const yes = await confirmSheet(`Delete “${project.name}”?`, "It is removed from this device.");
+  if (!yes) return;
+  try {
+    await deleteProject(project.id);
+  } catch {
+    toast("Could not delete that sprite");
+    return;
+  }
+  await renderHome();
+}
+
+function syncTemplates() {
+  const width = $("#new-width").value;
+  const height = $("#new-height").value;
+  for (const button of document.querySelectorAll(".template")) {
+    const on = button.dataset.w === String(width) && button.dataset.h === String(height);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+}
+
+function toolLabel() {
+  const names = {
+    pencil: "Pencil",
+    eraser: "Eraser",
+    fill: "Fill",
+    picker: "Pick",
+    line: "Line",
+    rect: editor.filled ? "Rectangle, filled" : "Rectangle",
+  };
+  return names[editor.tool] || "Pencil";
+}
+
+function paintStatus() {
+  const project = editor.project;
+  const node = $("#status");
+  if (!project || screen !== "editor") return;
+  const frame = `${project.active + 1}/${project.frames.length}`;
+  node.textContent = `${toolLabel()} · ${project.width}×${project.height} · frame ${frame} · ${saveLabel}`;
+}
+
+function paintCurrentChip() {
+  if (!editor.project) return;
+  $("#current-color").style.background = editor.project.color;
+}
+
+function refreshTools() {
+  const project = editor.project;
+  if (!project) return;
+  for (const button of document.querySelectorAll("[data-tool]")) {
+    button.setAttribute("aria-pressed", button.dataset.tool === editor.tool ? "true" : "false");
+  }
+  $("#shape-fill").setAttribute("aria-pressed", editor.filled ? "true" : "false");
+  $("#grid").setAttribute("aria-pressed", project.grid ? "true" : "false");
+  $("#undo").disabled = !editor.canUndo;
+  $("#redo").disabled = !editor.canRedo;
+}
+
+function refreshRecent() {
+  const row = $("#recent");
+  const colors = editor.project.recent;
+  row.replaceChildren();
+  if (!colors.length) {
+    row.append(el("span", { class: "muted", text: "Recent colors land here" }));
+    return;
+  }
+  for (const color of colors) {
+    const button = el("button", {
+      type: "button",
+      class: "swatch",
+      "aria-label": `Use recent color ${color}`,
+      onclick: () => editor.setDrawingColor(color),
+    });
+    button.style.background = color;
+    row.append(button);
+  }
+}
+
+function refreshPalette() {
+  const project = editor.project;
+  const row = $("#swatches");
+  const left = row.scrollLeft;
+  row.replaceChildren();
+  project.palette.forEach((color, index) => {
+    const button = el("button", {
+      type: "button",
+      class: "swatch",
+      "aria-label": index === project.swatch ? `Edit ${color}` : `Use ${color}`,
+      "aria-pressed": index === project.swatch ? "true" : "false",
+      onclick: () => {
+        if (project.swatch === index) void editSwatch(index);
+        else editor.selectSwatch(index);
+      },
+    });
+    button.style.background = color;
+    row.append(button);
+  });
+  row.scrollLeft = left;
+  refreshRecent();
+  paintCurrentChip();
+}
+
+function markPlayhead() {
+  const buttons = $("#frame-strip").querySelectorAll(".thumb");
+  buttons.forEach((button, index) => {
+    button.classList.toggle("playhead", playing && index === playIndex);
+  });
+}
+
+function buildFrameStrip() {
+  const project = editor.project;
+  const strip = $("#frame-strip");
+  const left = strip.scrollLeft;
+  strip.replaceChildren();
+  project.frames.forEach((frame, index) => {
+    const button = el("button", {
+      type: "button",
+      class: "thumb",
+      "aria-label": `Frame ${index + 1}`,
+      "aria-pressed": index === project.active ? "true" : "false",
+      onclick: () => editor.selectFrame(index),
+    });
+    const canvas = el("canvas");
+    paintThumb(canvas, frame, project.width, project.height, 48);
+    button.append(canvas, el("span", { text: String(index + 1) }));
+    strip.append(button);
+  });
+  strip.scrollLeft = left;
+  markPlayhead();
+  strip.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+}
+
+function paintActiveThumb() {
+  const project = editor.project;
+  const canvas = $("#frame-strip").querySelector('[aria-pressed="true"] canvas');
+  if (!canvas) return;
+  paintThumb(canvas, project.frames[project.active], project.width, project.height, 48);
+}
+
+function refreshFrames() {
+  const project = editor.project;
+  const sig = `${project.width}x${project.height}:${project.frames.length}:${project.active}`;
+  if (sig !== frameSig) {
+    frameSig = sig;
+    buildFrameStrip();
+  } else {
+    paintActiveThumb();
+    markPlayhead();
+  }
+  $("#frame-earlier").disabled = project.active === 0;
+  $("#frame-later").disabled = project.active === project.frames.length - 1;
+  $("#frame-add").disabled = project.frames.length >= MAX_FRAMES;
+  $("#frame-copy").disabled = project.frames.length >= MAX_FRAMES;
+  $("#frame-del").disabled = project.frames.length <= 1;
+}
+
+function syncPreviewControls() {
+  const project = editor.project;
+  $("#fps").value = String(project.fps);
+  $("#fps-value").textContent = String(project.fps);
+  $("#onion").setAttribute("aria-pressed", project.onion ? "true" : "false");
+  for (const button of document.querySelectorAll("[data-scale]")) {
+    button.setAttribute("aria-pressed", Number(button.dataset.scale) === project.previewScale ? "true" : "false");
+  }
+  updatePlayButton();
+}
+
+function refreshAll() {
+  const project = editor.project;
+  if (!project) return;
+  if (document.activeElement !== $("#sprite-name")) $("#sprite-name").value = project.name;
+  refreshTools();
+  refreshPalette();
+  refreshFrames();
+  syncPreviewControls();
+  paintStatus();
+  previewDirty = true;
+  document.title = `${project.name} · Spritewell`;
+}
+
+function onEditorChange(type) {
+  if (!editor.project) return;
+  if (type === "live") {
+    paintActiveThumb();
+    paintCurrentChip();
+    previewDirty = true;
+    return;
+  }
+  if (type === "empty") {
+    paintCurrentChip();
+    toast("That pixel is empty");
+    return;
+  }
+  if (type === "tool") {
+    refreshTools();
+    paintStatus();
+    return;
+  }
+  refreshAll();
+  markDirty();
+}
+
+function updatePlayButton() {
+  const button = $("#play");
+  button.textContent = playing ? "Pause" : "Play";
+  button.setAttribute("aria-label", playing ? "Pause preview" : "Play preview");
+  button.setAttribute("aria-pressed", playing ? "true" : "false");
+}
+
+function togglePlay() {
+  if (!editor.project) return;
+  playing = !playing;
+  if (playing) {
+    playIndex = editor.project.active;
+    playAcc = 0;
+    playStamp = 0;
+  }
+  updatePlayButton();
+  markPlayhead();
+  previewDirty = true;
+}
+
+function drawPreview(index) {
+  const project = editor.project;
+  const scale = project.previewScale;
+  const canvas = $("#preview");
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const cssW = project.width * scale;
+  const cssH = project.height * scale;
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+  canvas.width = Math.max(1, Math.round(cssW * dpr));
+  canvas.height = Math.max(1, Math.round(cssH * dpr));
+  const context = canvas.getContext("2d");
+  context.setTransform(dpr, 0, 0, dpr, 0, 0);
+  context.imageSmoothingEnabled = false;
+  context.clearRect(0, 0, cssW, cssH);
+  const source = frameCanvas(project.frames[index], project.width, project.height, 1);
+  context.imageSmoothingEnabled = false;
+  context.drawImage(source, 0, 0, cssW, cssH);
+}
+
+function tick(now) {
+  requestAnimationFrame(tick);
+  const project = editor.project;
+  if (screen !== "editor" || !project) {
+    playStamp = now;
+    return;
+  }
+  if (playing) {
+    if (!playStamp) playStamp = now;
+    playAcc += now - playStamp;
+    playStamp = now;
+    const step = 1000 / project.fps;
+    let moved = false;
+    while (playAcc >= step) {
+      playAcc -= step;
+      playIndex = (playIndex + 1) % project.frames.length;
+      moved = true;
+      if (playAcc > 2000) playAcc = 0;
+    }
+    if (moved) {
+      previewDirty = true;
+      markPlayhead();
+    }
+  } else {
+    playStamp = now;
+  }
+  if (!previewDirty) return;
+  previewDirty = false;
+  drawPreview(playing ? playIndex : project.active);
+}
+
+function openModal({ title, cancel = "Cancel", build }) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      modal.removeEventListener("close", onClose);
+      if (modal.open) modal.close();
+      resolve(value);
+    };
+    // close() delivers its event on a later turn. A sheet opened immediately
+    // after another one would otherwise be closed by the previous event.
+    const onClose = () => {
+      if (modal.open) return;
+      finish(null);
+    };
+    const body = el("div", { class: "sheet-body stack" });
+    const form = el("form", { class: "sheet", onsubmit: (event) => event.preventDefault() }, [
+      el("h2", { text: title }),
+      body,
+    ]);
+    build(body, finish);
+    form.append(el("button", { type: "button", class: "ghost", text: cancel, onclick: () => finish(null) }));
+    modal.replaceChildren(form);
+    modal.addEventListener("close", onClose);
+    modal.showModal();
+  });
+}
+
+function confirmSheet(title, message) {
+  return openModal({
+    title,
+    cancel: "Keep",
+    build(body, finish) {
+      body.append(
+        el("p", { class: "hint", text: message }),
+        el("button", { type: "button", class: "danger", text: "Delete", onclick: () => finish(true) }),
+      );
+    },
+  });
+}
+
+function askText(title, value) {
+  return openModal({
+    title,
+    build(body, finish) {
+      const input = el("input", {
+        type: "text",
+        class: "text-input",
+        value,
+        maxlength: "40",
+        autocomplete: "off",
+        "aria-label": "Name",
+      });
+      body.append(
+        input,
+        el("button", {
+          type: "button",
+          class: "primary",
+          text: "Save",
+          onclick: () => finish(input.value.trim().slice(0, 40)),
+        }),
+      );
+      queueMicrotask(() => {
+        input.focus();
+        input.select();
+      });
+    },
+  });
+}
+
+async function editSwatch(index) {
+  const result = await openColorEditor({ type: "swatch", index });
+  if (!result) return;
+  if (result === "delete") editor.deleteSwatch(index);
+  else editor.updateSwatch(index, result);
+}
+
+function openColorEditor({ type, index = -1 }) {
+  const project = editor.project;
+  const start = type === "swatch" ? project.palette[index] : project.color;
+  const title = type === "add" ? "Add color" : "Edit color";
+  return openModal({
+    title,
+    build(body, finish) {
+      const picker = el("input", { type: "color", value: start, "aria-label": "Color" });
+      const hex = el("input", {
+        type: "text",
+        class: "text-input",
+        value: start,
+        maxlength: "7",
+        autocapitalize: "off",
+        spellcheck: "false",
+        "aria-label": "Hex color",
+      });
+      picker.addEventListener("input", () => {
+        hex.value = picker.value;
+      });
+      hex.addEventListener("input", () => {
+        const parsed = parseHexColor(hex.value);
+        if (parsed) picker.value = parsed;
+      });
+      const save = () => {
+        const parsed = parseHexColor(hex.value);
+        if (!parsed) {
+          toast("Use a hex color like #e2a23a");
+          return;
+        }
+        finish(parsed);
+      };
+      body.append(
+        el("div", { class: "color-fields" }, [picker, hex]),
+        el("button", {
+          type: "button",
+          class: "primary",
+          text: type === "add" ? "Add swatch" : "Save color",
+          onclick: save,
+        }),
+      );
+      if (type === "swatch") {
+        body.append(el("button", {
+          type: "button",
+          class: "danger",
+          text: "Delete swatch",
+          disabled: project.palette.length <= 1,
+          onclick: () => finish("delete"),
+        }));
+      }
+    },
+  });
+}
+
+async function openExport() {
+  const project = editor.project;
+  let scale = 1;
+  let frameBlob = null;
+  let sheetBlob = null;
+  let token = 0;
+  await openModal({
+    title: "Export PNG",
+    build(body, finish) {
+      const frameName = el("p", { class: "filename" });
+      const sheetName = el("p", { class: "filename" });
+      const hint = el("p", { class: "hint" });
+      const frameButton = el("button", { type: "button", class: "primary", text: "Save this frame", disabled: true });
+      const sheetButton = el("button", { type: "button", class: "primary", text: "Save sprite sheet", disabled: true });
+      const scaleButtons = [1, 2, 3, 4].map((value) => el("button", {
+        type: "button",
+        text: `${value}×`,
+        "aria-pressed": value === scale ? "true" : "false",
+        onclick() {
+          scale = value;
+          for (const button of scaleButtons) {
+            button.setAttribute("aria-pressed", button === this ? "true" : "false");
+          }
+          void rebuild();
+        },
+      }));
+
+      async function rebuild() {
+        const current = ++token;
+        frameButton.disabled = true;
+        sheetButton.disabled = true;
+        frameName.textContent = frameFilename(project, project.active, scale);
+        sheetName.textContent = sheetFilename(project, scale);
+        const width = project.width * scale;
+        const height = project.height * scale;
+        const count = project.frames.length;
+        const noun = count === 1 ? "frame" : "frames";
+        hint.textContent = scale === 1
+          ? `${count} ${noun} of ${project.width}×${project.height}, in a row, no padding. In Godot set Hframes to ${count}.`
+          : `Each frame is ${width}×${height} pixels at ${scale}×. Nearest neighbor, no padding. Set Hframes to ${count}.`;
+        const frame = await canvasToBlob(frameCanvas(project.frames[project.active], project.width, project.height, scale));
+        const sheet = await canvasToBlob(sheetCanvas(project.frames, project.width, project.height, scale));
+        if (current !== token) return;
+        frameBlob = frame;
+        sheetBlob = sheet;
+        frameButton.disabled = false;
+        sheetButton.disabled = false;
+      }
+
+      const share = (kind) => {
+        const blob = kind === "frame" ? frameBlob : sheetBlob;
+        if (!blob) return;
+        const name = kind === "frame"
+          ? frameFilename(project, project.active, scale)
+          : sheetFilename(project, scale);
+        finish("saved");
+        void shareOrDownload(blob, name).then((result) => {
+          if (result === "aborted") return;
+          toast(result === "shared" ? `Shared ${name}` : `Saved ${name}`);
+        });
+      };
+      frameButton.addEventListener("click", () => share("frame"));
+      sheetButton.addEventListener("click", () => share("sheet"));
+
+      body.append(
+        el("p", { class: "hint", text: "Scale" }),
+        el("div", { class: "scales", role: "group", "aria-label": "Export scale" }, scaleButtons),
+        frameName,
+        frameButton,
+        sheetName,
+        sheetButton,
+        hint,
+      );
+      void rebuild();
+    },
+  });
+}
+
+function openImport(image) {
+  const project = editor.project;
+  let startW = project.width;
+  let startH = project.height;
+  if (image.width % startW !== 0 || image.height % startH !== 0) {
+    if (image.width <= MAX_EDGE && image.height <= MAX_EDGE) {
+      startW = image.width;
+      startH = image.height;
+    }
+  }
+  return openModal({
+    title: "Import PNG",
+    build(body, finish) {
+      const width = el("input", { type: "number", min: "1", max: String(image.width), value: String(startW), inputmode: "numeric", "aria-label": "Frame width" });
+      const height = el("input", { type: "number", min: "1", max: String(image.height), value: String(startH), inputmode: "numeric", "aria-label": "Frame height" });
+      const info = el("p", { class: "hint" });
+      const actions = el("div", { class: "stack" });
+      const render = () => {
+        const frameW = clamp(Math.round(Number(width.value)), 1, image.width);
+        const frameH = clamp(Math.round(Number(height.value)), 1, image.height);
+        const frames = frameW <= MAX_EDGE && frameH <= MAX_EDGE ? framesFromSheet(image, frameW, frameH) : null;
+        const same = frameW === project.width && frameH === project.height;
+        actions.replaceChildren();
+        if (!frames) {
+          const tooBig = frameW > MAX_EDGE || frameH > MAX_EDGE;
+          const tooMany = image.width % frameW === 0 && image.height % frameH === 0;
+          info.textContent = tooBig
+            ? "Frame size can be at most 256."
+            : tooMany
+              ? "That slice is more than 128 frames."
+              : "That frame size does not divide the image.";
+        } else if (same && frames.length === 1) {
+          info.textContent = `Matches this frame, ${frameW}×${frameH}.`;
+          actions.append(actionButton("Replace this frame", () => finish({ type: "place" })));
+          actions.append(actionButton("Add as a new frame", () => finish({ type: "append", frames })));
+        } else if (same) {
+          const cols = image.width / frameW;
+          const rows = image.height / frameH;
+          info.textContent = rows > 1
+            ? `${frames.length} frames of ${frameW}×${frameH}, ${cols} across and ${rows} down.`
+            : `${frames.length} frames of ${frameW}×${frameH}, left to right.`;
+          actions.append(actionButton(`Replace with ${frames.length} frames`, () => finish({ type: "replace", frames })));
+          actions.append(actionButton(`Append ${frames.length} frames`, () => finish({ type: "append", frames })));
+        } else {
+          info.textContent = `${frames.length} frames of ${frameW}×${frameH}. The canvas will resize.`;
+          actions.append(actionButton(`Resize to ${frameW}×${frameH}`, () => finish({
+            type: "resize",
+            width: frameW,
+            height: frameH,
+            frames,
+          })));
+        }
+        if (image.width !== project.width || image.height !== project.height) {
+          actions.append(actionButton("Fit whole image on this frame", () => finish({ type: "fit" })));
+        }
+      };
+      width.addEventListener("input", render);
+      height.addEventListener("input", render);
+      body.append(
+        el("p", { class: "hint", text: `${image.width}×${image.height} image. Slice it by frame size, or fit it onto the current frame.` }),
+        el("div", { class: "custom-size" }, [
+          el("label", { text: "Frame width" }, [width]),
+          el("label", { text: "Frame height" }, [height]),
+        ]),
+        info,
+        actions,
+      );
+      render();
+    },
+  });
+}
+
+function actionButton(text, onclick) {
+  return el("button", { type: "button", class: "primary", text, onclick });
+}
+
+async function applyImport(image, choice) {
+  if (!choice) return;
+  const project = editor.project;
+  if (choice.type === "place" || choice.type === "fit") {
+    const data = placedFrame(image, project.width, project.height);
+    if (!editor.placeOnFrame(data)) toast("That frame already matches");
+    else toast("Placed on this frame");
+  } else if (choice.type === "replace") {
+    editor.replaceFrames(choice.frames);
+    toast(`Imported ${choice.frames.length} frames`);
+  } else if (choice.type === "append") {
+    if (!editor.appendFrames(choice.frames)) toast("A sprite can hold 128 frames");
+    else toast(`Added ${choice.frames.length} frames`);
+  } else if (choice.type === "resize") {
+    editor.resizeDocument(choice.width, choice.height, choice.frames);
+    toast(`Canvas is ${choice.width}×${choice.height}`);
+  }
+}
+
+function shareText(text, filename) {
+  const blob = new Blob([text], { type: "text/plain" });
+  return shareOrDownload(blob, filename);
+}
+
+function bind() {
+  $("#go-new").addEventListener("click", () => show("new"));
+  $("#new-back").addEventListener("click", () => history.back());
+  $("#back").addEventListener("click", () => history.back());
+
+  for (const button of document.querySelectorAll(".template")) {
+    button.addEventListener("click", () => {
+      $("#new-width").value = button.dataset.w;
+      $("#new-height").value = button.dataset.h;
+      syncTemplates();
+    });
+  }
+  $("#new-width").addEventListener("input", syncTemplates);
+  $("#new-height").addEventListener("input", syncTemplates);
+
+  $("#create-sprite").addEventListener("click", async () => {
+    const width = Number($("#new-width").value);
+    const height = Number($("#new-height").value);
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > MAX_EDGE || height > MAX_EDGE) {
+      toast("Use a width and height from 1 to 256");
+      return;
+    }
+    const name = $("#new-name").value.trim().slice(0, 40) || "sprite";
+    const project = createProject({ name, width, height });
+    await openProject(project, { replace: true, save: true });
+  });
+
+  const nameInput = $("#sprite-name");
+  nameInput.addEventListener("input", () => {
+    if (!editor.project) return;
+    editor.project.name = nameInput.value;
+    markDirty();
+  });
+  nameInput.addEventListener("change", () => {
+    if (!editor.project) return;
+    const name = nameInput.value.trim().slice(0, 40) || "sprite";
+    nameInput.value = name;
+    editor.project.name = name;
+    markDirty();
+    paintStatus();
+  });
+
+  $("#more").addEventListener("click", async () => {
+    const project = editor.project;
+    const action = await openModal({
+      title: project?.name || "Sprite",
+      build(body, finish) {
+        const item = (text, id) => el("button", { type: "button", text, onclick: () => finish(id) });
+        const fileItem = (text, inputId) => el("button", {
+          type: "button",
+          text,
+          onclick: () => {
+            // Open the picker in this tap, then close the sheet on the next turn
+            // so the dialog does not swallow the file chooser.
+            $(`#${inputId}`).click();
+            setTimeout(() => finish(null), 0);
+          },
+        });
+        const paletteItem = (text, ext) => el("button", {
+          type: "button",
+          text,
+          onclick: () => {
+            const current = editor.project;
+            const filename = paletteFilename(current, ext);
+            const textBody = ext === "gpl" ? toGpl(current.palette, current.name) : toHexFile(current.palette);
+            void shareText(textBody, filename).then((result) => {
+              if (result !== "aborted") toast(result === "shared" ? `Shared ${filename}` : `Saved ${filename}`);
+            });
+            finish(null);
+          },
+        });
+        body.append(
+          item("Export PNG", "export"),
+          fileItem("Import PNG", "png-file"),
+          paletteItem("Export palette (.hex)", "hex"),
+          paletteItem("Export palette (GPL)", "gpl"),
+          fileItem("Import palette", "pal-file"),
+          item("All sprites", "home"),
+        );
+      },
+    });
+    if (!action || !editor.project) return;
+    if (action === "export") await openExport();
+    else if (action === "home") history.back();
+  });
+
+  $("#png-file").addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !editor.project) return;
+    let image;
+    try {
+      image = await readImageFile(file);
+    } catch {
+      toast("Could not read that image");
+      return;
+    }
+    const choice = await openImport(image);
+    await applyImport(image, choice);
+  });
+
+  $("#pal-file").addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !editor.project) return;
+    const text = await file.text();
+    const colors = parsePaletteFile(text, file.name);
+    const count = editor.importPalette(colors);
+    toast(count ? `Imported ${count} colors` : "No colors found in that file");
+  });
+
+  for (const button of document.querySelectorAll("[data-tool]")) {
+    button.addEventListener("click", () => editor.setTool(button.dataset.tool));
+  }
+  $("#shape-fill").addEventListener("click", () => {
+    editor.setFilled(!editor.filled);
+    editor.setTool("rect");
+  });
+  $("#undo").addEventListener("click", () => editor.undo());
+  $("#redo").addEventListener("click", () => editor.redo());
+  $("#grid").addEventListener("click", () => editor.toggleGrid());
+  $("#fit").addEventListener("click", () => editor.fit());
+  $("#onion").addEventListener("click", () => editor.toggleOnion());
+  $("#play").addEventListener("click", togglePlay);
+
+  $("#fps").addEventListener("input", () => {
+    if (!editor.project) return;
+    const value = clamp(Number($("#fps").value), 1, 24);
+    editor.project.fps = value;
+    $("#fps-value").textContent = String(value);
+    markDirty();
+  });
+  for (const button of document.querySelectorAll("[data-scale]")) {
+    button.addEventListener("click", () => {
+      if (!editor.project) return;
+      editor.project.previewScale = Number(button.dataset.scale);
+      syncPreviewControls();
+      previewDirty = true;
+      markDirty();
+    });
+  }
+
+  $("#add-color").addEventListener("click", async () => {
+    const color = await openColorEditor({ type: "add" });
+    if (!color || color === "delete") return;
+    if (!editor.addSwatch(color)) toast("The palette is full");
+  });
+  $("#current-color").addEventListener("click", async () => {
+    const project = editor.project;
+    if (!project) return;
+    if (project.swatch >= 0) {
+      await editSwatch(project.swatch);
+      return;
+    }
+    const color = await openColorEditor({ type: "loose" });
+    if (color && color !== "delete") editor.setDrawingColor(color);
+  });
+
+  $("#frame-add").addEventListener("click", () => {
+    if (!editor.addFrame()) toast("A sprite can hold 128 frames");
+  });
+  $("#frame-copy").addEventListener("click", () => {
+    if (!editor.duplicateFrame()) toast("A sprite can hold 128 frames");
+  });
+  $("#frame-del").addEventListener("click", () => editor.deleteFrame());
+  $("#frame-earlier").addEventListener("click", () => editor.moveFrame(-1));
+  $("#frame-later").addEventListener("click", () => editor.moveFrame(1));
+
+  window.addEventListener("keydown", (event) => {
+    if (screen !== "editor" || modal.open) return;
+    if (event.target?.closest?.("input, textarea, button, a, select")) return;
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && key === "z") {
+      event.preventDefault();
+      if (event.shiftKey) editor.redo();
+      else editor.undo();
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && key === "y") {
+      event.preventDefault();
+      editor.redo();
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const tools = { b: "pencil", e: "eraser", f: "fill", i: "picker", l: "line", r: "rect" };
+    if (tools[key]) editor.setTool(tools[key]);
+    else if (key === "g") editor.toggleGrid();
+    else if (key === "[") editor.selectFrame(editor.project.active - 1);
+    else if (key === "]") editor.selectFrame(editor.project.active + 1);
+    else if (event.key === " ") {
+      event.preventDefault();
+      togglePlay();
+    }
+  });
+
+  window.addEventListener("popstate", (event) => {
+    const next = event.state?.screen || "home";
+    void show(next, { historyMode: "skip" }).then(() => {
+      if (next === "home") return renderHome();
+      return undefined;
+    });
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") void flush();
+  });
+  window.addEventListener("pagehide", () => {
+    void flush();
+  });
+  document.addEventListener("contextmenu", (event) => {
+    if (event.target.closest("input, textarea")) return;
+    event.preventDefault();
+  });
+  modal.addEventListener("click", (event) => {
+    if (event.target === modal) modal.close();
+  });
+
+  new ResizeObserver(() => editor.resize()).observe($("#stage"));
+}
+
+async function boot() {
+  history.replaceState({ screen: "home" }, "");
+  bind();
+  requestAnimationFrame(tick);
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js", { scope: "./", updateViaCache: "none" }).catch(() => {});
+  }
+  if (new URLSearchParams(location.search).has("debug")) {
+    window.__spritewell = { editor, flush, get playing() { return playing; } };
+  }
+  await renderHome();
+}
+
+void boot();

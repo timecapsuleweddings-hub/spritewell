@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1c1612">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Spritewell is a touch-first pixel art editor for Godot sprites.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Spritewell</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0">
+    <symbol id="i-back" viewBox="0 0 24 24">
+      <path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-more" viewBox="0 0 24 24">
+      <circle cx="6" cy="12" r="1.4" fill="currentColor"/>
+      <circle cx="12" cy="12" r="1.4" fill="currentColor"/>
+      <circle cx="18" cy="12" r="1.4" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24">
+      <path d="M13.5 6.5 17.5 10.5 8 20H4v-4L13.5 6.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M12 8 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24">
+      <path d="M4 15.5 11 8.5l5 5-3.5 3.5H8L4 15.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M9 20h11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-fill" viewBox="0 0 24 24">
+      <path d="M8 4h2l1 5h8l-2.2 10H9.2L7 9h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-pick" viewBox="0 0 24 24">
+      <path d="m14 5 5 5-1.5 1.5-1.2-1.2-6.6 6.6-3.2.8.8-3.2 6.6-6.6L12.7 6.6 14 5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-line" viewBox="0 0 24 24">
+      <path d="M6 18 18 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      <circle cx="6" cy="18" r="1.3" fill="currentColor"/>
+      <circle cx="18" cy="6" r="1.3" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-rect" viewBox="0 0 24 24">
+      <rect x="5" y="5" width="14" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    </symbol>
+    <symbol id="i-solid" viewBox="0 0 24 24">
+      <rect x="5" y="5" width="14" height="14" rx="1" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24">
+      <path d="M19 12H7M11 7 6 12l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24">
+      <path d="M5 12h12M13 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24">
+      <rect x="4" y="4" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"/>
+      <path d="M4 12h16M12 4v16" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    </symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24">
+      <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+  </svg>
+
+  <div id="app">
+    <section id="screen-home" class="screen home scroll-y">
+      <div class="brand">
+        <img src="./icons/favicon-32.png" width="40" height="40" alt="">
+        <div>
+          <h1>Spritewell</h1>
+          <p class="lede">Pixel sprites for Godot</p>
+        </div>
+      </div>
+      <button type="button" id="go-new" class="primary">New sprite</button>
+      <div class="projects">
+        <h2>On this device</h2>
+        <div id="project-list"></div>
+      </div>
+      <p class="fine">Add it to your home screen after the first visit. It keeps working offline.</p>
+    </section>
+
+    <section id="screen-new" class="screen new scroll-y" hidden>
+      <div class="top-row">
+        <button type="button" id="new-back" class="icon-button" aria-label="Back">
+          <svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>
+        </button>
+        <h1>New sprite</h1>
+      </div>
+      <p class="hint">Frame size is the canvas size. A top-down character is often 16×32.</p>
+      <label class="field">Name
+        <input id="new-name" class="text-input" maxlength="40" placeholder="walk" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <div class="templates" role="group" aria-label="Canvas size">
+        <button type="button" class="template" data-w="8" data-h="8"><span class="aspect" style="width:28px;height:28px"></span><span>8×8</span></button>
+        <button type="button" class="template" data-w="16" data-h="16"><span class="aspect" style="width:28px;height:28px"></span><span>16×16</span></button>
+        <button type="button" class="template" data-w="16" data-h="32" aria-pressed="true"><span class="aspect" style="width:14px;height:28px"></span><span>16×32</span></button>
+        <button type="button" class="template" data-w="32" data-h="32"><span class="aspect" style="width:28px;height:28px"></span><span>32×32</span></button>
+        <button type="button" class="template" data-w="32" data-h="48"><span class="aspect" style="width:19px;height:28px"></span><span>32×48</span></button>
+        <button type="button" class="template" data-w="48" data-h="48"><span class="aspect" style="width:28px;height:28px"></span><span>48×48</span></button>
+        <button type="button" class="template" data-w="64" data-h="64"><span class="aspect" style="width:28px;height:28px"></span><span>64×64</span></button>
+      </div>
+      <div class="custom-size">
+        <label>Width
+          <input id="new-width" inputmode="numeric" min="1" max="256" value="16" aria-label="Width">
+        </label>
+        <label>Height
+          <input id="new-height" inputmode="numeric" min="1" max="256" value="32" aria-label="Height">
+        </label>
+      </div>
+      <button type="button" id="create-sprite" class="primary create">Create sprite</button>
+    </section>
+
+    <section id="screen-editor" class="screen" hidden>
+      <header class="top">
+        <button type="button" id="back" class="icon-button" aria-label="Back">
+          <svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>
+        </button>
+        <div class="title-block">
+          <input id="sprite-name" class="name-input" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Sprite name">
+          <p id="status" class="status"></p>
+        </div>
+        <button type="button" id="more" class="icon-button" aria-label="More">
+          <svg class="icon" aria-hidden="true"><use href="#i-more"/></svg>
+        </button>
+      </header>
+
+      <section class="preview-bar" aria-label="Animation preview">
+        <div class="preview-stage checker">
+          <canvas id="preview" width="32" height="64"></canvas>
+        </div>
+        <div class="preview-controls">
+          <div class="preview-label">Preview</div>
+          <button type="button" id="play" aria-pressed="false">Play</button>
+          <label class="fps">FPS <span id="fps-value">8</span>
+            <input id="fps" type="range" min="1" max="24" step="1" value="8">
+          </label>
+          <div class="scales" role="group" aria-label="Preview scale">
+            <button type="button" data-scale="1">1×</button>
+            <button type="button" data-scale="2" aria-pressed="true">2×</button>
+            <button type="button" data-scale="4">4×</button>
+          </div>
+          <button type="button" id="onion" aria-pressed="false">Onion</button>
+        </div>
+      </section>
+
+      <div id="stage" class="stage">
+        <canvas id="view"></canvas>
+      </div>
+
+      <section class="palette" aria-label="Colors">
+        <div class="palette-line">
+          <button type="button" id="current-color" class="chip" aria-label="Edit drawing color"></button>
+          <div id="recent" class="swatch-row scroll-x" aria-label="Recent colors"></div>
+        </div>
+        <div class="palette-line">
+          <div id="swatches" class="swatch-row scroll-x" aria-label="Palette"></div>
+          <button type="button" id="add-color" aria-label="Add color">+</button>
+        </div>
+      </section>
+
+      <section class="frames" aria-label="Frames">
+        <div id="frame-strip" class="frame-strip scroll-x"></div>
+        <div class="frame-actions">
+          <button type="button" id="frame-earlier">Earlier</button>
+          <button type="button" id="frame-later">Later</button>
+          <button type="button" id="frame-add">Add</button>
+          <button type="button" id="frame-copy">Copy</button>
+          <button type="button" id="frame-del">Delete</button>
+        </div>
+      </section>
+
+      <div class="tools">
+        <div class="toolrow">
+          <button type="button" class="tool" data-tool="pencil" aria-pressed="true" aria-label="Pencil"><svg class="icon"><use href="#i-pencil"/></svg><span>Pencil</span></button>
+          <button type="button" class="tool" data-tool="eraser" aria-label="Eraser"><svg class="icon"><use href="#i-eraser"/></svg><span>Erase</span></button>
+          <button type="button" class="tool" data-tool="fill" aria-label="Fill"><svg class="icon"><use href="#i-fill"/></svg><span>Fill</span></button>
+          <button type="button" class="tool" data-tool="picker" aria-label="Eyedropper"><svg class="icon"><use href="#i-pick"/></svg><span>Pick</span></button>
+          <button type="button" class="tool" data-tool="line" aria-label="Line"><svg class="icon"><use href="#i-line"/></svg><span>Line</span></button>
+          <button type="button" class="tool" data-tool="rect" aria-label="Rectangle"><svg class="icon"><use href="#i-rect"/></svg><span>Rect</span></button>
+          <button type="button" class="tool" id="shape-fill" aria-pressed="false" aria-label="Filled rectangle"><svg class="icon"><use href="#i-solid"/></svg><span>Solid</span></button>
+        </div>
+        <div class="toolrow secondary">
+          <button type="button" class="tool" id="undo" aria-label="Undo"><svg class="icon"><use href="#i-undo"/></svg><span>Undo</span></button>
+          <button type="button" class="tool" id="redo" aria-label="Redo"><svg class="icon"><use href="#i-redo"/></svg><span>Redo</span></button>
+          <button type="button" class="tool" id="grid" aria-pressed="true" aria-label="Pixel grid"><svg class="icon"><use href="#i-grid"/></svg><span>Grid</span></button>
+          <button type="button" class="tool" id="fit" aria-label="Fit sprite"><svg class="icon"><use href="#i-fit"/></svg><span>Fit</span></button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="modal"></dialog>
+  <div id="toast" role="status" hidden></div>
+  <input id="png-file" class="file-input" type="file" accept="image/png,image/*">
+  <input id="pal-file" class="file-input" type="file" accept=".hex,.gpl,.txt,text/plain">
+  <noscript><p>Spritewell needs JavaScript.</p></noscript>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
