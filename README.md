@@ -12,7 +12,7 @@ python3 -m http.server 8080
 
 Then visit http://localhost:8080 on your computer, or the same address from your phone if you pass `--bind 0.0.0.0`.
 
-On a desktop the mouse draws, the wheel zooms, and a few keys are wired up: B pencil, E eraser, F fill, I eyedropper, L line, R rectangle, G grid, Space play/pause, Ctrl+Z undo, Ctrl+Shift+Z or Ctrl+Y redo.
+On a desktop the mouse draws, the wheel zooms, and a few keys are wired up: B pencil, E eraser, F fill, I eyedropper, Space play/pause, Ctrl+Z undo, Ctrl+Shift+Z or Ctrl+Y redo.
 
 ## Put it on GitHub Pages
 
@@ -28,11 +28,11 @@ The service worker caches the app shell. A later visit while online refreshes th
 ## Features
 
 - New-sprite sizes: 8×8, 16×16, 16×32, 32×32, 32×48, 48×48, 64×64, or a custom size up to 256.
-- Touch drawing: pencil, eraser, flood fill, eyedropper, line, and rectangle (outline or solid). One finger draws. Two fingers pinch-zoom and pan, and a second finger cancels the stroke instead of painting it. The pixel grid can be turned off.
+- Touch drawing: pencil, eyedropper, eraser, and flood fill, plus fit, undo, and redo on one row. One finger draws. Two fingers pinch-zoom and pan, and a second finger cancels the stroke instead of painting it. The pixel grid stays on.
 - Each sprite keeps five recent colors. The leftmost button opens a color wheel; the other five are the colors you used last, and the first of those is the one you draw with. Saved colors are shared by every sprite on the device, with `.hex` and GPL import and export.
 - Undo and redo.
-- Frames: add, copy, delete, and move earlier or later, in one scrolling row. Onion skin (on the tool row) shows the previous frame. The animation preview is a small thumbnail on the canvas that loops at 1–24 FPS; tap it for play, FPS, and 1×/2×/4×.
-- The header, palette, and frames each fold down to a slim bar. Focus hides everything except the canvas and the tool row. Those choices are remembered on the device, and the tool row stays above the system navigation bar.
+- Frames sit on the bottom row, above the system navigation bar, with add, copy, delete, reorder, and onion skin. The animation preview is a small thumbnail on the canvas that loops at 1–24 FPS; tap it for play, FPS, and 1×/2×/4×.
+- The header folds to a slim bar, and that choice is remembered. The color row is always the six swatches.
 - Export the current frame as a PNG, or every frame as a horizontal sprite sheet. The filename includes the real frame size and count, for example `walk_16x32_4f.png`. Export is 1× unless you pick 2×, 3×, or 4× (nearest neighbor). On Android Chrome this uses the share sheet when the browser allows a file share, and a download otherwise.
 - Import a PNG onto the current frame, or slice a sprite sheet by frame size (left to right, then top to bottom, no padding).
 - Projects autosave to IndexedDB. The home screen lists them so you can reopen, rename, or delete.

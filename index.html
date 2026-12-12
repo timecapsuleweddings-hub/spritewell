@@ -39,26 +39,11 @@
     <symbol id="i-pick" viewBox="0 0 24 24">
       <path d="m14 5 5 5-1.5 1.5-1.2-1.2-6.6 6.6-3.2.8.8-3.2 6.6-6.6L12.7 6.6 14 5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
     </symbol>
-    <symbol id="i-line" viewBox="0 0 24 24">
-      <path d="M6 18 18 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-      <circle cx="6" cy="18" r="1.3" fill="currentColor"/>
-      <circle cx="18" cy="6" r="1.3" fill="currentColor"/>
-    </symbol>
-    <symbol id="i-rect" viewBox="0 0 24 24">
-      <rect x="5" y="5" width="14" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/>
-    </symbol>
-    <symbol id="i-solid" viewBox="0 0 24 24">
-      <rect x="5" y="5" width="14" height="14" rx="1" fill="currentColor"/>
-    </symbol>
     <symbol id="i-undo" viewBox="0 0 24 24">
       <path d="M19 12H7M11 7 6 12l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
     <symbol id="i-redo" viewBox="0 0 24 24">
       <path d="M5 12h12M13 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    </symbol>
-    <symbol id="i-grid" viewBox="0 0 24 24">
-      <rect x="4" y="4" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"/>
-      <path d="M4 12h16M12 4v16" fill="none" stroke="currentColor" stroke-width="1.8"/>
     </symbol>
     <symbol id="i-fit" viewBox="0 0 24 24">
       <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -69,10 +54,6 @@
     <symbol id="i-onion" viewBox="0 0 24 24">
       <rect x="3.5" y="7" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8"/>
       <rect x="8.5" y="4" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8"/>
-    </symbol>
-    <symbol id="i-focus" viewBox="0 0 24 24">
-      <path d="M8 4H4v4M16 4h4v4M20 16v4h-4M4 16v4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-      <rect x="9" y="9" width="6" height="6" fill="currentColor"/>
     </symbol>
   </svg>
 
@@ -164,51 +145,33 @@
         </div>
       </div>
 
-      <section class="palette panel" id="panel-palette" aria-label="Colors">
-        <button type="button" class="fold" data-fold="palette" aria-expanded="true" aria-label="Hide colors">
-          <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
-          <span class="fold-label">Colors</span>
-          <span id="palette-dot" class="palette-dot"></span>
-        </button>
-        <div class="panel-body">
-          <div id="recent-row" class="swatch-fixed"></div>
-        </div>
-      </section>
-
-      <section class="frames panel" id="panel-frames" aria-label="Frames">
-        <button type="button" class="fold" data-fold="frames" aria-expanded="true" aria-label="Hide frames">
-          <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
-          <span class="fold-label" id="frame-summary">Frames</span>
-        </button>
-        <div class="panel-body frame-row scroll-x">
-          <div id="frame-strip" class="frame-strip"></div>
-          <div class="frame-actions">
-            <button type="button" id="frame-earlier" aria-label="Move frame earlier">‹</button>
-            <button type="button" id="frame-later" aria-label="Move frame later">›</button>
-            <button type="button" id="frame-add" aria-label="Add frame">+</button>
-            <button type="button" id="frame-copy" aria-label="Duplicate frame">Copy</button>
-            <button type="button" id="frame-del" aria-label="Delete frame">Del</button>
-          </div>
-        </div>
+      <section class="palette" id="panel-palette" aria-label="Colors">
+        <div id="recent-row" class="swatch-fixed"></div>
       </section>
 
       <div class="tools">
         <div class="toolrow">
           <button type="button" class="tool" data-tool="pencil" aria-pressed="true" aria-label="Pencil"><svg class="icon"><use href="#i-pencil"/></svg><span>Pencil</span></button>
+          <button type="button" class="tool" data-tool="picker" aria-label="Eyedropper"><svg class="icon"><use href="#i-pick"/></svg><span>Pick</span></button>
           <button type="button" class="tool" data-tool="eraser" aria-label="Eraser"><svg class="icon"><use href="#i-eraser"/></svg><span>Erase</span></button>
           <button type="button" class="tool" data-tool="fill" aria-label="Fill"><svg class="icon"><use href="#i-fill"/></svg><span>Fill</span></button>
-          <button type="button" class="tool" data-tool="picker" aria-label="Eyedropper"><svg class="icon"><use href="#i-pick"/></svg><span>Pick</span></button>
-          <button type="button" class="tool" data-tool="line" aria-label="Line"><svg class="icon"><use href="#i-line"/></svg><span>Line</span></button>
-          <button type="button" class="tool" data-tool="rect" aria-label="Rectangle"><svg class="icon"><use href="#i-rect"/></svg><span>Rect</span></button>
-          <button type="button" class="tool" id="shape-fill" aria-pressed="false" aria-label="Filled rectangle"><svg class="icon"><use href="#i-solid"/></svg><span>Solid</span></button>
+          <button type="button" class="tool" id="fit" aria-label="Fit sprite"><svg class="icon"><use href="#i-fit"/></svg><span>Fit</span></button>
           <button type="button" class="tool" id="undo" aria-label="Undo"><svg class="icon"><use href="#i-undo"/></svg><span>Undo</span></button>
           <button type="button" class="tool" id="redo" aria-label="Redo"><svg class="icon"><use href="#i-redo"/></svg><span>Redo</span></button>
-          <button type="button" class="tool" id="grid" aria-pressed="true" aria-label="Pixel grid"><svg class="icon"><use href="#i-grid"/></svg><span>Grid</span></button>
-          <button type="button" class="tool" id="fit" aria-label="Fit sprite"><svg class="icon"><use href="#i-fit"/></svg><span>Fit</span></button>
-          <button type="button" class="tool" id="onion" aria-pressed="false" aria-label="Onion skin"><svg class="icon"><use href="#i-onion"/></svg><span>Onion</span></button>
-          <button type="button" class="tool" id="focus" aria-pressed="false" aria-label="Focus canvas"><svg class="icon"><use href="#i-focus"/></svg><span>Focus</span></button>
         </div>
       </div>
+
+      <section class="frames" id="panel-frames" aria-label="Frames">
+        <div id="frame-strip" class="frame-strip"></div>
+        <div class="frame-actions">
+          <button type="button" id="frame-earlier" aria-label="Move frame earlier">‹</button>
+          <button type="button" id="frame-later" aria-label="Move frame later">›</button>
+          <button type="button" id="frame-add" aria-label="Add frame">+</button>
+          <button type="button" id="frame-copy" aria-label="Duplicate frame">Copy</button>
+          <button type="button" id="frame-del" aria-label="Delete frame">Del</button>
+          <button type="button" id="onion" aria-pressed="false" aria-label="Onion skin"><svg class="icon"><use href="#i-onion"/></svg></button>
+        </div>
+      </section>
     </section>
   </div>
 

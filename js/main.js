@@ -26,10 +26,7 @@ let previewDirty = true;
 const CHROME_KEY = "spritewell-chrome";
 const chromeState = {
   headerCollapsed: false,
-  paletteCollapsed: false,
-  framesCollapsed: false,
   previewOpen: false,
-  focus: false,
 };
 
 function loadChrome() {
@@ -53,20 +50,14 @@ function saveChrome() {
 
 function applyChrome() {
   $("#panel-header")?.classList.toggle("is-collapsed", chromeState.headerCollapsed);
-  $("#panel-palette")?.classList.toggle("is-collapsed", chromeState.paletteCollapsed);
-  $("#panel-frames")?.classList.toggle("is-collapsed", chromeState.framesCollapsed);
   $("#preview-dock")?.classList.toggle("is-open", chromeState.previewOpen);
-  $("#screen-editor")?.classList.toggle("is-focus", chromeState.focus);
-  const names = { header: "header", palette: "colors", frames: "frames" };
   for (const button of document.querySelectorAll("[data-fold]")) {
-    const key = button.dataset.fold;
-    const collapsed = chromeState[`${key}Collapsed`];
+    const collapsed = chromeState.headerCollapsed;
     button.setAttribute("aria-expanded", collapsed ? "false" : "true");
-    button.setAttribute("aria-label", collapsed ? `Show ${names[key]}` : `Hide ${names[key]}`);
+    button.setAttribute("aria-label", collapsed ? "Show header" : "Hide header");
   }
   $("#preview-toggle")?.setAttribute("aria-expanded", chromeState.previewOpen ? "true" : "false");
   $("#preview-toggle")?.setAttribute("aria-label", chromeState.previewOpen ? "Hide preview controls" : "Show preview controls");
-  $("#focus")?.setAttribute("aria-pressed", chromeState.focus ? "true" : "false");
   previewDirty = true;
   if (editor.project) requestAnimationFrame(() => editor.resize());
 }
@@ -329,8 +320,6 @@ function toolLabel() {
     eraser: "Eraser",
     fill: "Fill",
     picker: "Pick",
-    line: "Line",
-    rect: editor.filled ? "Rectangle, filled" : "Rectangle",
   };
   return names[editor.tool] || "Pencil";
 }
@@ -341,8 +330,6 @@ function paintStatus() {
   if (!project || screen !== "editor") return;
   const frame = `${project.active + 1}/${project.frames.length}`;
   node.textContent = `${toolLabel()} · ${project.width}×${project.height} · frame ${frame} · ${saveLabel}`;
-  const summary = $("#frame-summary");
-  if (summary) summary.textContent = `Frames ${frame}`;
   const headerLabel = $("#header-label");
   if (headerLabel) headerLabel.textContent = project.name;
 }
@@ -350,9 +337,7 @@ function paintStatus() {
 function paintRecents() {
   const project = editor.project;
   const row = $("#recent-row");
-  const dot = $("#palette-dot");
   if (!project || !row) return;
-  if (dot) dot.style.background = project.color;
   const add = el("button", { type: "button", id: "add-color", "aria-label": "Add color", text: "+" });
   add.addEventListener("click", () => { void openColorMenu(); });
   const swatches = project.recent.slice(0, 5).map((color, index) => {
@@ -378,8 +363,6 @@ function refreshTools() {
   for (const button of document.querySelectorAll("[data-tool]")) {
     button.setAttribute("aria-pressed", button.dataset.tool === editor.tool ? "true" : "false");
   }
-  $("#shape-fill").setAttribute("aria-pressed", editor.filled ? "true" : "false");
-  $("#grid").setAttribute("aria-pressed", project.grid ? "true" : "false");
   $("#undo").disabled = !editor.canUndo;
   $("#redo").disabled = !editor.canRedo;
 }
@@ -727,6 +710,7 @@ async function openColorMenu() {
   const start = rgbToHsv(...hexToRgba(project.color).slice(0, 3));
   const hsv = { h: start.h, s: start.s, v: start.v };
   let gestureBase = null;
+  let baselineColor = project.color;
   return openModal({
     title: "Color",
     cancel: "Done",
@@ -816,7 +800,7 @@ async function openColorMenu() {
             }
             let hue = (Math.atan2(dy, dx) * 180) / Math.PI;
             if (hue < 0) hue += 360;
-            const [r, g, b] = hsvToRgb(hue, dist / radius, 1);
+            const [r, g, b] = hsvToRgb(hue, dist / radius, hsv.v);
             pixels[index] = r;
             pixels[index + 1] = g;
             pixels[index + 2] = b;
@@ -838,6 +822,32 @@ async function openColorMenu() {
         context.stroke();
       }
 
+      const chipNew = el("span");
+      const chipOld = el("span");
+      const loupe = el("div", { id: "color-loupe", hidden: true });
+
+      function paintSlider() {
+        const bright = rgbaToHex(...hsvToRgb(hsv.h, hsv.s, 1));
+        slider.style.setProperty("--track", `linear-gradient(90deg, #000000, ${bright})`);
+      }
+
+      function paintCompare() {
+        chipNew.style.background = currentHex();
+        chipOld.style.background = baselineColor;
+      }
+
+      function showLoupe(event) {
+        const box = modal.getBoundingClientRect();
+        loupe.hidden = false;
+        loupe.style.background = currentHex();
+        loupe.style.left = `${event.clientX - box.left}px`;
+        loupe.style.top = `${event.clientY - box.top}px`;
+      }
+
+      function hideLoupe() {
+        loupe.hidden = true;
+      }
+
       function applyLive(color, from) {
         const parsed = parseHexColor(color);
         if (!parsed) return;
@@ -852,6 +862,8 @@ async function openColorMenu() {
         }
         if (from !== "slider") slider.value = String(Math.round(hsv.v * 100));
         paintWheel();
+        paintSlider();
+        paintCompare();
         editor.previewDrawingColor(parsed, gestureBase || editor.project.recent);
       }
 
@@ -868,10 +880,12 @@ async function openColorMenu() {
         hsv.h = hue;
         hsv.s = Math.min(1, Math.hypot(dx, dy) / radius);
         applyLive(currentHex(), "wheel");
+        showLoupe(event);
       }
 
       wheel.addEventListener("pointerdown", (event) => {
         event.preventDefault();
+        baselineColor = editor.project.color;
         gestureBase = editor.project.recent.slice();
         wheel.setPointerCapture?.(event.pointerId);
         colorAt(event);
@@ -881,6 +895,7 @@ async function openColorMenu() {
         colorAt(event);
       });
       const endGesture = () => {
+        hideLoupe();
         if (!gestureBase) return;
         gestureBase = null;
         editor.commitColor();
@@ -890,6 +905,7 @@ async function openColorMenu() {
       wheel.addEventListener("contextmenu", (event) => event.preventDefault());
 
       slider.addEventListener("pointerdown", () => {
+        baselineColor = editor.project.color;
         gestureBase = editor.project.recent.slice();
       });
       slider.addEventListener("input", () => {
@@ -902,6 +918,7 @@ async function openColorMenu() {
       hex.addEventListener("input", () => {
         const parsed = parseHexColor(hex.value);
         if (!parsed) return;
+        baselineColor = editor.project.color;
         gestureBase = editor.project.recent.slice();
         const [r, g, b] = hexToRgba(parsed);
         const next = rgbToHsv(r, g, b);
@@ -915,6 +932,7 @@ async function openColorMenu() {
 
       body.append(
         el("div", { class: "wheel-wrap" }, [wheel]),
+        el("div", { class: "compare-chip", role: "img", "aria-label": "New color on top, current color below" }, [chipNew, chipOld]),
         el("label", { class: "fps", text: "Brightness" }, [slider]),
         hex,
         el("button", {
@@ -944,7 +962,10 @@ async function openColorMenu() {
         }),
       );
       paintWheel();
+      paintSlider();
+      paintCompare();
       renderSavedGrid(grid);
+      queueMicrotask(() => modal.append(loupe));
     },
   });
 }
@@ -1244,23 +1265,13 @@ function bind() {
   for (const button of document.querySelectorAll("[data-tool]")) {
     button.addEventListener("click", () => editor.setTool(button.dataset.tool));
   }
-  $("#shape-fill").addEventListener("click", () => {
-    editor.setFilled(!editor.filled);
-    editor.setTool("rect");
-  });
   $("#undo").addEventListener("click", () => editor.undo());
   $("#redo").addEventListener("click", () => editor.redo());
-  $("#grid").addEventListener("click", () => editor.toggleGrid());
   $("#fit").addEventListener("click", () => editor.fit());
   $("#onion").addEventListener("click", () => editor.toggleOnion());
   $("#play").addEventListener("click", togglePlay);
   $("#preview-toggle").addEventListener("click", () => {
     chromeState.previewOpen = !chromeState.previewOpen;
-    saveChrome();
-    applyChrome();
-  });
-  $("#focus").addEventListener("click", () => {
-    chromeState.focus = !chromeState.focus;
     saveChrome();
     applyChrome();
   });
@@ -1316,9 +1327,8 @@ function bind() {
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const tools = { b: "pencil", e: "eraser", f: "fill", i: "picker", l: "line", r: "rect" };
+    const tools = { b: "pencil", e: "eraser", f: "fill", i: "picker" };
     if (tools[key]) editor.setTool(tools[key]);
-    else if (key === "g") editor.toggleGrid();
     else if (key === "[") editor.selectFrame(editor.project.active - 1);
     else if (key === "]") editor.selectFrame(editor.project.active + 1);
     else if (event.key === " ") {

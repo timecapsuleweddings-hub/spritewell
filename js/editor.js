@@ -14,7 +14,6 @@ import {
   hexToRgba,
   linePoints,
   parseHexColor,
-  rectPoints,
   rgbaToHex,
   samePixels,
   setPixel,
@@ -31,7 +30,6 @@ export function createEditor(canvas, onChange) {
 
   let project = null;
   let tool = "pencil";
-  let filled = false;
   let zoom = 8;
   let panX = 0;
   let panY = 0;
@@ -40,7 +38,6 @@ export function createEditor(canvas, onChange) {
   let checker = null;
 
   let stroke = null;
-  let ghost = null;
   let drawing = false;
   let gesturing = false;
   let blockDraw = false;
@@ -73,13 +70,12 @@ export function createEditor(canvas, onChange) {
       context.drawImage(blit(project.frames[project.active - 1]), origin.x, origin.y, origin.dw, origin.dh);
       context.globalAlpha = 1;
     }
-    const shown = ghost || project.frames[project.active];
     context.imageSmoothingEnabled = false;
-    context.drawImage(blit(shown), origin.x, origin.y, origin.dw, origin.dh);
+    context.drawImage(blit(project.frames[project.active]), origin.x, origin.y, origin.dw, origin.dh);
     context.restore();
 
     strokeBorder(context, origin);
-    if (project.grid && zoom >= 4) strokeGrid(context, origin);
+    if (zoom >= 4) strokeGrid(context, origin);
   }
 
   function syncCanvasSize() {
@@ -290,7 +286,6 @@ export function createEditor(canvas, onChange) {
       tool,
       picked: null,
     };
-    ghost = null;
     if (tool === "pencil" || tool === "eraser") {
       plot(project.frames[index], point.px, point.py, ink());
       paint();
@@ -307,8 +302,6 @@ export function createEditor(canvas, onChange) {
       if (changed) emit("change");
     } else if (tool === "picker") {
       previewPick(point.px, point.py);
-    } else {
-      updateShape(point.px, point.py);
     }
   }
 
@@ -326,20 +319,7 @@ export function createEditor(canvas, onChange) {
       emit("live");
     } else if (stroke.tool === "picker") {
       previewPick(point.px, point.py);
-    } else if (stroke.tool === "line" || stroke.tool === "rect") {
-      updateShape(point.px, point.py);
     }
-  }
-
-  function updateShape(x, y) {
-    const color = hexToRgba(project.color);
-    ghost = stroke.before.slice();
-    const points = stroke.tool === "line"
-      ? linePoints(stroke.x, stroke.y, x, y)
-      : rectPoints(stroke.x, stroke.y, x, y, filled);
-    for (const [px, py] of points) plot(ghost, px, py, color);
-    paint();
-    emit("live");
   }
 
   function previewPick(x, y) {
@@ -372,10 +352,6 @@ export function createEditor(canvas, onChange) {
       emit("change");
       return;
     }
-    if (stroke.tool === "line" || stroke.tool === "rect") {
-      if (ghost) project.frames[stroke.index] = ghost;
-      ghost = null;
-    }
     const changed = commitPixels();
     drawing = false;
     paint();
@@ -396,7 +372,6 @@ export function createEditor(canvas, onChange) {
       if (stroke.tool !== "eraser") rememberColor();
     }
     stroke = null;
-    ghost = null;
     return changed;
   }
 
@@ -408,7 +383,6 @@ export function createEditor(canvas, onChange) {
       project.swatch = stroke.swatch;
     }
     stroke = null;
-    ghost = null;
     drawing = false;
     paint();
     emit("live");
@@ -665,12 +639,6 @@ export function createEditor(canvas, onChange) {
     return next.length;
   }
 
-  function toggleGrid() {
-    project.grid = !project.grid;
-    paint();
-    emit("change");
-  }
-
   function toggleOnion() {
     project.onion = !project.onion;
     paint();
@@ -678,13 +646,9 @@ export function createEditor(canvas, onChange) {
   }
 
   function setTool(next) {
+    if (!["pencil", "eraser", "fill", "picker"].includes(next)) return;
     if (drawing) cancelDraw();
     tool = next;
-    emit("tool");
-  }
-
-  function setFilled(value) {
-    filled = value;
     emit("tool");
   }
 
@@ -693,7 +657,6 @@ export function createEditor(canvas, onChange) {
     project = next;
     history.clear();
     tool = "pencil";
-    filled = false;
     viewTouched = false;
     paint();
   }
@@ -812,9 +775,6 @@ export function createEditor(canvas, onChange) {
     get tool() {
       return tool;
     },
-    get filled() {
-      return filled;
-    },
     get canUndo() {
       return history.canUndo;
     },
@@ -823,8 +783,6 @@ export function createEditor(canvas, onChange) {
     },
     setProject,
     setTool,
-    setFilled,
-    toggleGrid,
     toggleOnion,
     undo,
     redo,

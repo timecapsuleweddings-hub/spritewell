@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { createHistory } from "../js/history.js";
@@ -128,6 +129,33 @@ test("projects drop corrupt frames and clamp playback", () => {
   assert.equal(project.previewScale, 2);
   assert.equal(project.active, 0);
   assert.equal(hexToRgba(project.color)[3], 255);
+});
+
+test("the phone chrome is one tool row above a frames bar", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const editor = html.slice(html.indexOf('id="screen-editor"'), html.indexOf('id="toast"'));
+  const tools = [...editor.matchAll(/data-tool="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(tools, ["pencil", "picker", "eraser", "fill"]);
+  const fit = editor.indexOf('id="fit"');
+  const undo = editor.indexOf('id="undo"');
+  const redo = editor.indexOf('id="redo"');
+  assert.ok(fit < undo && undo < redo);
+  assert.ok(editor.indexOf('id="recent-row"') < editor.indexOf('class="tools"'));
+  assert.ok(editor.indexOf('class="tools"') < editor.indexOf('id="panel-frames"'));
+  assert.ok(editor.indexOf('id="frame-del"') < editor.indexOf('id="onion"'));
+  assert.equal(editor.includes('data-fold="palette"'), false);
+  assert.equal(editor.includes('data-fold="frames"'), false);
+  assert.equal(editor.includes('id="focus"'), false);
+  assert.equal(editor.includes('id="shape-fill"'), false);
+  assert.equal(editor.includes(">Grid<"), false);
+  const drawing = readFileSync(new URL("../js/editor.js", import.meta.url), "utf8");
+  assert.equal(drawing.includes("toggleGrid"), false);
+  assert.equal(drawing.includes("setFilled"), false);
+  assert.equal(drawing.includes("rectPoints"), false);
+  const main = readFileSync(new URL("../js/main.js", import.meta.url), "utf8");
+  assert.match(main, /hsvToRgb\(hue, dist \/ radius, hsv\.v\)/);
+  assert.match(main, /linear-gradient\(90deg, #000000/);
+  assert.match(main, /id: "color-loupe"/);
 });
 
 test("undo and redo swap direction and clear the other stack", () => {
