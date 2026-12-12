@@ -22,6 +22,75 @@ let playAcc = 0;
 let playStamp = 0;
 let previewDirty = true;
 
+const CHROME_KEY = "spritewell-chrome";
+const chromeState = {
+  headerCollapsed: false,
+  paletteCollapsed: false,
+  framesCollapsed: false,
+  previewOpen: false,
+  focus: false,
+};
+
+function loadChrome() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CHROME_KEY) || "{}");
+    for (const key of Object.keys(chromeState)) {
+      if (typeof saved[key] === "boolean") chromeState[key] = saved[key];
+    }
+  } catch {
+    // Keep the defaults when storage is unavailable.
+  }
+}
+
+function saveChrome() {
+  try {
+    localStorage.setItem(CHROME_KEY, JSON.stringify(chromeState));
+  } catch {
+    // A private mode that blocks storage still keeps the choice for this visit.
+  }
+}
+
+function applyChrome() {
+  $("#panel-header")?.classList.toggle("is-collapsed", chromeState.headerCollapsed);
+  $("#panel-palette")?.classList.toggle("is-collapsed", chromeState.paletteCollapsed);
+  $("#panel-frames")?.classList.toggle("is-collapsed", chromeState.framesCollapsed);
+  $("#preview-dock")?.classList.toggle("is-open", chromeState.previewOpen);
+  $("#screen-editor")?.classList.toggle("is-focus", chromeState.focus);
+  const names = { header: "header", palette: "colors", frames: "frames" };
+  for (const button of document.querySelectorAll("[data-fold]")) {
+    const key = button.dataset.fold;
+    const collapsed = chromeState[`${key}Collapsed`];
+    button.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    button.setAttribute("aria-label", collapsed ? `Show ${names[key]}` : `Hide ${names[key]}`);
+  }
+  $("#preview-toggle")?.setAttribute("aria-expanded", chromeState.previewOpen ? "true" : "false");
+  $("#preview-toggle")?.setAttribute("aria-label", chromeState.previewOpen ? "Hide preview controls" : "Show preview controls");
+  $("#focus")?.setAttribute("aria-pressed", chromeState.focus ? "true" : "false");
+  previewDirty = true;
+  if (editor.project) requestAnimationFrame(() => editor.resize());
+}
+
+function syncViewport() {
+  const viewport = window.visualViewport;
+  const safeBottom = $("#safe-probe")?.getBoundingClientRect().height || 0;
+  let top = 0;
+  let height = window.innerHeight;
+  let obscuredBottom = 0;
+  if (viewport) {
+    top = viewport.offsetTop;
+    height = viewport.height;
+    obscuredBottom = Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height);
+  }
+  const forced = document.documentElement.dataset.bottomInset;
+  const bottom = forced === undefined || forced === ""
+    ? Math.max(safeBottom, obscuredBottom)
+    : Number(forced);
+  const root = document.documentElement.style;
+  root.setProperty("--app-top", `${top}px`);
+  root.setProperty("--app-height", `${Math.max(1, height)}px`);
+  root.setProperty("--bottom-inset", `${Number.isFinite(bottom) ? bottom : 0}px`);
+}
+
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -219,11 +288,18 @@ function paintStatus() {
   if (!project || screen !== "editor") return;
   const frame = `${project.active + 1}/${project.frames.length}`;
   node.textContent = `${toolLabel()} · ${project.width}×${project.height} · frame ${frame} · ${saveLabel}`;
+  const summary = $("#frame-summary");
+  if (summary) summary.textContent = `Frames ${frame}`;
+  const headerLabel = $("#header-label");
+  if (headerLabel) headerLabel.textContent = project.name;
 }
 
 function paintCurrentChip() {
   if (!editor.project) return;
-  $("#current-color").style.background = editor.project.color;
+  const color = editor.project.color;
+  $("#current-color").style.background = color;
+  const dot = $("#palette-dot");
+  if (dot) dot.style.background = color;
 }
 
 function refreshTools() {
@@ -242,10 +318,7 @@ function refreshRecent() {
   const row = $("#recent");
   const colors = editor.project.recent;
   row.replaceChildren();
-  if (!colors.length) {
-    row.append(el("span", { class: "muted", text: "Recent colors land here" }));
-    return;
-  }
+  if (!colors.length) return;
   for (const color of colors) {
     const button = el("button", {
       type: "button",
@@ -303,7 +376,7 @@ function buildFrameStrip() {
       onclick: () => editor.selectFrame(index),
     });
     const canvas = el("canvas");
-    paintThumb(canvas, frame, project.width, project.height, 48);
+    paintThumb(canvas, frame, project.width, project.height, 32);
     button.append(canvas, el("span", { text: String(index + 1) }));
     strip.append(button);
   });
@@ -316,7 +389,7 @@ function paintActiveThumb() {
   const project = editor.project;
   const canvas = $("#frame-strip").querySelector('[aria-pressed="true"] canvas');
   if (!canvas) return;
-  paintThumb(canvas, project.frames[project.active], project.width, project.height, 48);
+  paintThumb(canvas, project.frames[project.active], project.width, project.height, 32);
 }
 
 function refreshFrames() {
@@ -407,10 +480,16 @@ function drawPreview(index) {
   const scale = project.previewScale;
   const canvas = $("#preview");
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const cssW = project.width * scale;
-  const cssH = project.height * scale;
-  canvas.style.width = `${cssW}px`;
-  canvas.style.height = `${cssH}px`;
+  let cssW = project.width * scale;
+  let cssH = project.height * scale;
+  const cap = chromeState.previewOpen ? 140 : 72;
+  const fit = cap / Math.max(cssW, cssH, 1);
+  if (fit < 1) {
+    cssW *= fit;
+    cssH *= fit;
+  }
+  canvas.style.width = `${Math.max(1, Math.round(cssW))}px`;
+  canvas.style.height = `${Math.max(1, Math.round(cssH))}px`;
   canvas.width = Math.max(1, Math.round(cssW * dpr));
   canvas.height = Math.max(1, Math.round(cssH * dpr));
   const context = canvas.getContext("2d");
@@ -887,6 +966,24 @@ function bind() {
   $("#fit").addEventListener("click", () => editor.fit());
   $("#onion").addEventListener("click", () => editor.toggleOnion());
   $("#play").addEventListener("click", togglePlay);
+  $("#preview-toggle").addEventListener("click", () => {
+    chromeState.previewOpen = !chromeState.previewOpen;
+    saveChrome();
+    applyChrome();
+  });
+  $("#focus").addEventListener("click", () => {
+    chromeState.focus = !chromeState.focus;
+    saveChrome();
+    applyChrome();
+  });
+  for (const button of document.querySelectorAll("[data-fold]")) {
+    button.addEventListener("click", () => {
+      const field = `${button.dataset.fold}Collapsed`;
+      chromeState[field] = !chromeState[field];
+      saveChrome();
+      applyChrome();
+    });
+  }
 
   $("#fps").addEventListener("input", () => {
     if (!editor.project) return;
@@ -985,6 +1082,12 @@ function bind() {
 
 async function boot() {
   history.replaceState({ screen: "home" }, "");
+  loadChrome();
+  applyChrome();
+  syncViewport();
+  window.visualViewport?.addEventListener("resize", syncViewport);
+  window.visualViewport?.addEventListener("scroll", syncViewport);
+  window.addEventListener("resize", syncViewport);
   bind();
   requestAnimationFrame(tick);
   if ("serviceWorker" in navigator) {

@@ -63,6 +63,17 @@
     <symbol id="i-fit" viewBox="0 0 24 24">
       <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24">
+      <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-onion" viewBox="0 0 24 24">
+      <rect x="3.5" y="7" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8"/>
+      <rect x="8.5" y="4" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    </symbol>
+    <symbol id="i-focus" viewBox="0 0 24 24">
+      <path d="M8 4H4v4M16 4h4v4M20 16v4h-4M4 16v4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      <rect x="9" y="9" width="6" height="6" fill="currentColor"/>
+    </symbol>
   </svg>
 
   <div id="app">
@@ -114,61 +125,73 @@
     </section>
 
     <section id="screen-editor" class="screen" hidden>
-      <header class="top">
-        <button type="button" id="back" class="icon-button" aria-label="Back">
-          <svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>
+      <header class="top panel" id="panel-header">
+        <button type="button" class="fold" data-fold="header" aria-expanded="true" aria-label="Hide header">
+          <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+          <span class="fold-label" id="header-label">Sprite</span>
         </button>
-        <div class="title-block">
-          <input id="sprite-name" class="name-input" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Sprite name">
-          <p id="status" class="status"></p>
-        </div>
-        <button type="button" id="more" class="icon-button" aria-label="More">
-          <svg class="icon" aria-hidden="true"><use href="#i-more"/></svg>
-        </button>
-      </header>
-
-      <section class="preview-bar" aria-label="Animation preview">
-        <div class="preview-stage checker">
-          <canvas id="preview" width="32" height="64"></canvas>
-        </div>
-        <div class="preview-controls">
-          <div class="preview-label">Preview</div>
-          <button type="button" id="play" aria-pressed="false">Play</button>
-          <label class="fps">FPS <span id="fps-value">8</span>
-            <input id="fps" type="range" min="1" max="24" step="1" value="8">
-          </label>
-          <div class="scales" role="group" aria-label="Preview scale">
-            <button type="button" data-scale="1">1×</button>
-            <button type="button" data-scale="2" aria-pressed="true">2×</button>
-            <button type="button" data-scale="4">4×</button>
+        <div class="panel-body header-body">
+          <button type="button" id="back" class="icon-button" aria-label="Back">
+            <svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>
+          </button>
+          <div class="title-block">
+            <input id="sprite-name" class="name-input" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Sprite name">
+            <p id="status" class="status"></p>
           </div>
-          <button type="button" id="onion" aria-pressed="false">Onion</button>
+          <button type="button" id="more" class="icon-button" aria-label="More">
+            <svg class="icon" aria-hidden="true"><use href="#i-more"/></svg>
+          </button>
         </div>
-      </section>
+      </header>
 
       <div id="stage" class="stage">
         <canvas id="view"></canvas>
+        <div id="preview-dock" class="preview-dock" aria-label="Animation preview">
+          <button type="button" id="preview-toggle" class="preview-thumb checker" aria-expanded="false" aria-label="Show preview controls">
+            <canvas id="preview" width="16" height="16"></canvas>
+          </button>
+          <div class="preview-controls">
+            <button type="button" id="play" aria-pressed="false">Play</button>
+            <label class="fps">FPS <span id="fps-value">8</span>
+              <input id="fps" type="range" min="1" max="24" step="1" value="8">
+            </label>
+            <div class="scales" role="group" aria-label="Preview scale">
+              <button type="button" data-scale="1">1×</button>
+              <button type="button" data-scale="2" aria-pressed="true">2×</button>
+              <button type="button" data-scale="4">4×</button>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <section class="palette" aria-label="Colors">
-        <div class="palette-line">
+      <section class="palette panel" id="panel-palette" aria-label="Colors">
+        <button type="button" class="fold" data-fold="palette" aria-expanded="true" aria-label="Hide colors">
+          <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+          <span class="fold-label">Colors</span>
+          <span id="palette-dot" class="palette-dot"></span>
+        </button>
+        <div class="panel-body palette-line scroll-x">
           <button type="button" id="current-color" class="chip" aria-label="Edit drawing color"></button>
-          <div id="recent" class="swatch-row scroll-x" aria-label="Recent colors"></div>
-        </div>
-        <div class="palette-line">
-          <div id="swatches" class="swatch-row scroll-x" aria-label="Palette"></div>
+          <div id="recent" class="swatch-row" aria-label="Recent colors"></div>
+          <div id="swatches" class="swatch-row" aria-label="Palette"></div>
           <button type="button" id="add-color" aria-label="Add color">+</button>
         </div>
       </section>
 
-      <section class="frames" aria-label="Frames">
-        <div id="frame-strip" class="frame-strip scroll-x"></div>
-        <div class="frame-actions">
-          <button type="button" id="frame-earlier">Earlier</button>
-          <button type="button" id="frame-later">Later</button>
-          <button type="button" id="frame-add">Add</button>
-          <button type="button" id="frame-copy">Copy</button>
-          <button type="button" id="frame-del">Delete</button>
+      <section class="frames panel" id="panel-frames" aria-label="Frames">
+        <button type="button" class="fold" data-fold="frames" aria-expanded="true" aria-label="Hide frames">
+          <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+          <span class="fold-label" id="frame-summary">Frames</span>
+        </button>
+        <div class="panel-body frame-row scroll-x">
+          <div id="frame-strip" class="frame-strip"></div>
+          <div class="frame-actions">
+            <button type="button" id="frame-earlier" aria-label="Move frame earlier">‹</button>
+            <button type="button" id="frame-later" aria-label="Move frame later">›</button>
+            <button type="button" id="frame-add" aria-label="Add frame">+</button>
+            <button type="button" id="frame-copy" aria-label="Duplicate frame">Copy</button>
+            <button type="button" id="frame-del" aria-label="Delete frame">Del</button>
+          </div>
         </div>
       </section>
 
@@ -181,12 +204,12 @@
           <button type="button" class="tool" data-tool="line" aria-label="Line"><svg class="icon"><use href="#i-line"/></svg><span>Line</span></button>
           <button type="button" class="tool" data-tool="rect" aria-label="Rectangle"><svg class="icon"><use href="#i-rect"/></svg><span>Rect</span></button>
           <button type="button" class="tool" id="shape-fill" aria-pressed="false" aria-label="Filled rectangle"><svg class="icon"><use href="#i-solid"/></svg><span>Solid</span></button>
-        </div>
-        <div class="toolrow secondary">
           <button type="button" class="tool" id="undo" aria-label="Undo"><svg class="icon"><use href="#i-undo"/></svg><span>Undo</span></button>
           <button type="button" class="tool" id="redo" aria-label="Redo"><svg class="icon"><use href="#i-redo"/></svg><span>Redo</span></button>
           <button type="button" class="tool" id="grid" aria-pressed="true" aria-label="Pixel grid"><svg class="icon"><use href="#i-grid"/></svg><span>Grid</span></button>
           <button type="button" class="tool" id="fit" aria-label="Fit sprite"><svg class="icon"><use href="#i-fit"/></svg><span>Fit</span></button>
+          <button type="button" class="tool" id="onion" aria-pressed="false" aria-label="Onion skin"><svg class="icon"><use href="#i-onion"/></svg><span>Onion</span></button>
+          <button type="button" class="tool" id="focus" aria-pressed="false" aria-label="Focus canvas"><svg class="icon"><use href="#i-focus"/></svg><span>Focus</span></button>
         </div>
       </div>
     </section>
@@ -196,6 +219,7 @@
   <div id="toast" role="status" hidden></div>
   <input id="png-file" class="file-input" type="file" accept="image/png,image/*">
   <input id="pal-file" class="file-input" type="file" accept=".hex,.gpl,.txt,text/plain">
+  <div id="safe-probe" aria-hidden="true"></div>
   <noscript><p>Spritewell needs JavaScript.</p></noscript>
   <script type="module" src="./js/main.js"></script>
 </body>

@@ -31,7 +31,8 @@ The service worker caches the app shell. A later visit while online refreshes th
 - Touch drawing: pencil, eraser, flood fill, eyedropper, line, and rectangle (outline or solid). One finger draws. Two fingers pinch-zoom and pan, and a second finger cancels the stroke instead of painting it. The pixel grid can be turned off.
 - Palette with add, edit, and delete, a recent-colors row, and import/export of `.hex` and GIMP `.gpl` files.
 - Undo and redo.
-- Frames: add, copy, delete, and move earlier or later. Onion skin shows the previous frame. A live preview loops at 1–24 FPS, play/pause, at 1×, 2×, or 4×.
+- Frames: add, copy, delete, and move earlier or later, in one scrolling row. Onion skin (on the tool row) shows the previous frame. The animation preview is a small thumbnail on the canvas that loops at 1–24 FPS; tap it for play, FPS, and 1×/2×/4×.
+- The header, palette, and frames each fold down to a slim bar. Focus hides everything except the canvas and the tool row. Those choices are remembered on the device, and the tool row stays above the system navigation bar.
 - Export the current frame as a PNG, or every frame as a horizontal sprite sheet. The filename includes the real frame size and count, for example `walk_16x32_4f.png`. Export is 1× unless you pick 2×, 3×, or 4× (nearest neighbor). On Android Chrome this uses the share sheet when the browser allows a file share, and a download otherwise.
 - Import a PNG onto the current frame, or slice a sprite sheet by frame size (left to right, then top to bottom, no padding).
 - Projects autosave to IndexedDB. The home screen lists them so you can reopen, rename, or delete.
