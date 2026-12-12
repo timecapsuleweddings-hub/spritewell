@@ -2,6 +2,7 @@
 // One finger paints. Two fingers zoom and pan, and never leave a stroke behind.
 // Zoom snaps so each sprite pixel lands on whole device pixels.
 
+import { promoteRecent } from "./colors.js";
 import { createHistory } from "./history.js";
 import {
   MAX_COLORS,
@@ -252,9 +253,24 @@ export function createEditor(canvas, onChange) {
   }
 
   function rememberColor() {
-    if (tool === "eraser") return;
-    const color = project.color;
-    project.recent = [color, ...project.recent.filter((item) => item !== color)].slice(0, 8);
+    if (!project || tool === "eraser") return;
+    project.recent = promoteRecent(project.recent, project.color);
+    project.color = project.recent[0];
+  }
+
+  function previewDrawingColor(hex, base) {
+    if (!parseHexColor(hex)) return false;
+    const recent = promoteRecent(base || project.recent, hex);
+    if (!recent.length) return false;
+    project.recent = recent;
+    project.color = recent[0];
+    emit("live");
+    return true;
+  }
+
+  function commitColor() {
+    if (!project) return;
+    emit("change");
   }
 
   function plot(data, x, y, color) {
@@ -268,6 +284,7 @@ export function createEditor(canvas, onChange) {
       before: project.frames[index].slice(),
       color: project.color,
       swatch: project.swatch,
+      recent: project.recent.slice(),
       x: point.px,
       y: point.py,
       tool,
@@ -329,8 +346,8 @@ export function createEditor(canvas, onChange) {
     const pixel = getPixel(project.frames[stroke.index], project.width, project.height, x, y);
     if (!pixel || pixel[3] === 0) return;
     stroke.picked = rgbaToHex(pixel[0], pixel[1], pixel[2]);
-    project.color = stroke.picked;
-    project.swatch = project.palette.indexOf(stroke.picked);
+    project.recent = promoteRecent(stroke.recent, stroke.picked);
+    project.color = project.recent[0];
     emit("live");
   }
 
@@ -342,12 +359,12 @@ export function createEditor(canvas, onChange) {
     if (stroke.tool === "picker") {
       const picked = stroke.picked;
       const color = stroke.color;
-      const swatch = stroke.swatch;
+      const recent = stroke.recent;
       stroke = null;
       drawing = false;
       if (!picked) {
         project.color = color;
-        project.swatch = swatch;
+        project.recent = recent.slice();
         emit("empty");
         return;
       }
@@ -387,6 +404,7 @@ export function createEditor(canvas, onChange) {
     if (stroke) {
       project.frames[stroke.index] = stroke.before;
       project.color = stroke.color;
+      project.recent = stroke.recent.slice();
       project.swatch = stroke.swatch;
     }
     stroke = null;
@@ -589,10 +607,7 @@ export function createEditor(canvas, onChange) {
   }
 
   function setDrawingColor(hex) {
-    const color = parseHexColor(hex);
-    if (!color) return false;
-    project.color = color;
-    project.swatch = project.palette.indexOf(color);
+    if (!previewDrawingColor(hex, project.recent)) return false;
     emit("change");
     return true;
   }
@@ -827,6 +842,8 @@ export function createEditor(canvas, onChange) {
     resizeDocument,
     selectSwatch,
     setDrawingColor,
+    previewDrawingColor,
+    commitColor,
     addSwatch,
     updateSwatch,
     deleteSwatch,

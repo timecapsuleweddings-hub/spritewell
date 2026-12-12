@@ -1,11 +1,12 @@
 // Screens, chrome, preview, and file dialogs. Drawing itself lives in editor.js.
 
 import { createEditor } from "./editor.js";
+import { hsvToRgb, rgbToHsv } from "./colors.js";
 import { parsePaletteFile, toGpl, toHexFile } from "./palette-file.js";
 import { canvasToBlob, frameCanvas, framesFromSheet, placedFrame, readImageFile, shareOrDownload, sheetCanvas } from "./png.js";
-import { MAX_EDGE, MAX_FRAMES, clamp, parseHexColor } from "./pixels.js";
+import { MAX_EDGE, MAX_FRAMES, clamp, hexToRgba, parseHexColor, rgbaToHex } from "./pixels.js";
 import { createProject, frameFilename, paletteFilename, sheetFilename } from "./project.js";
-import { deleteProject, listProjects, saveProject } from "./store.js";
+import { deleteProject, listProjects, loadSavedColors, saveProject, saveSavedColors } from "./store.js";
 
 const $ = (selector) => document.querySelector(selector);
 const modal = $("#modal");
@@ -108,14 +109,66 @@ function el(tag, attrs = {}, children = []) {
   return node;
 }
 
-function toast(message) {
+function toast(message, action) {
   const node = $("#toast");
-  node.textContent = message;
+  node.replaceChildren(document.createTextNode(message));
+  if (action) {
+    node.append(el("button", {
+      type: "button",
+      text: action.label,
+      onclick: () => {
+        node.hidden = true;
+        clearTimeout(toast.timer);
+        action.run();
+      },
+    }));
+  }
   node.hidden = false;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => {
     node.hidden = true;
-  }, 2400);
+  }, action ? 5000 : 2400);
+}
+
+let savedColors = [];
+let savedLoaded = false;
+let savedLoad = null;
+let undoSaved = null;
+let promptSavedDelete = () => {};
+
+function bindPress(node, { onTap, onLong }) {
+  let timer = 0;
+  let start = null;
+  let held = false;
+  node.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    held = false;
+    start = { x: event.clientX, y: event.clientY };
+    timer = window.setTimeout(() => {
+      held = true;
+      start = null;
+      onLong?.();
+    }, 480);
+  }, { passive: false });
+  node.addEventListener("pointermove", (event) => {
+    if (!start) return;
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) {
+      clearTimeout(timer);
+      start = null;
+    }
+  });
+  const finish = () => {
+    clearTimeout(timer);
+    if (start && !held) onTap?.();
+    start = null;
+  };
+  node.addEventListener("pointerup", finish);
+  node.addEventListener("pointercancel", () => {
+    clearTimeout(timer);
+    start = null;
+  });
+  node.addEventListener("contextmenu", (event) => event.preventDefault());
 }
 
 function age(timestamp) {
@@ -294,12 +347,29 @@ function paintStatus() {
   if (headerLabel) headerLabel.textContent = project.name;
 }
 
-function paintCurrentChip() {
-  if (!editor.project) return;
-  const color = editor.project.color;
-  $("#current-color").style.background = color;
+function paintRecents() {
+  const project = editor.project;
+  const row = $("#recent-row");
   const dot = $("#palette-dot");
-  if (dot) dot.style.background = color;
+  if (!project || !row) return;
+  if (dot) dot.style.background = project.color;
+  const add = el("button", { type: "button", id: "add-color", "aria-label": "Add color", text: "+" });
+  add.addEventListener("click", () => { void openColorMenu(); });
+  const swatches = project.recent.slice(0, 5).map((color, index) => {
+    const button = el("button", {
+      type: "button",
+      class: index === 0 ? "recent-swatch is-active" : "recent-swatch",
+      "aria-label": index === 0 ? `Active color ${color}` : `Recent color ${color}`,
+    });
+    button.style.background = color;
+    button.dataset.color = color;
+    bindPress(button, {
+      onTap: () => editor.setDrawingColor(color),
+      onLong: () => { void saveColor(color); },
+    });
+    return button;
+  });
+  row.replaceChildren(add, ...swatches);
 }
 
 function refreshTools() {
@@ -314,45 +384,8 @@ function refreshTools() {
   $("#redo").disabled = !editor.canRedo;
 }
 
-function refreshRecent() {
-  const row = $("#recent");
-  const colors = editor.project.recent;
-  row.replaceChildren();
-  if (!colors.length) return;
-  for (const color of colors) {
-    const button = el("button", {
-      type: "button",
-      class: "swatch",
-      "aria-label": `Use recent color ${color}`,
-      onclick: () => editor.setDrawingColor(color),
-    });
-    button.style.background = color;
-    row.append(button);
-  }
-}
-
 function refreshPalette() {
-  const project = editor.project;
-  const row = $("#swatches");
-  const left = row.scrollLeft;
-  row.replaceChildren();
-  project.palette.forEach((color, index) => {
-    const button = el("button", {
-      type: "button",
-      class: "swatch",
-      "aria-label": index === project.swatch ? `Edit ${color}` : `Use ${color}`,
-      "aria-pressed": index === project.swatch ? "true" : "false",
-      onclick: () => {
-        if (project.swatch === index) void editSwatch(index);
-        else editor.selectSwatch(index);
-      },
-    });
-    button.style.background = color;
-    row.append(button);
-  });
-  row.scrollLeft = left;
-  refreshRecent();
-  paintCurrentChip();
+  paintRecents();
 }
 
 function markPlayhead() {
@@ -437,12 +470,12 @@ function onEditorChange(type) {
   if (!editor.project) return;
   if (type === "live") {
     paintActiveThumb();
-    paintCurrentChip();
+    paintRecents();
     previewDirty = true;
     return;
   }
   if (type === "empty") {
-    paintCurrentChip();
+    paintRecents();
     toast("That pixel is empty");
     return;
   }
@@ -603,65 +636,324 @@ function askText(title, value) {
   });
 }
 
-async function editSwatch(index) {
-  const result = await openColorEditor({ type: "swatch", index });
-  if (!result) return;
-  if (result === "delete") editor.deleteSwatch(index);
-  else editor.updateSwatch(index, result);
+async function persistSaved() {
+  savedLoaded = true;
+  try {
+    await saveSavedColors(savedColors);
+  } catch {
+    toast("Could not store saved colors on this device");
+  }
 }
 
-function openColorEditor({ type, index = -1 }) {
+function ensureSaved() {
+  if (savedLoaded) return Promise.resolve(savedColors);
+  if (!savedLoad) {
+    savedLoad = loadSavedColors().then((colors) => {
+      if (!savedLoaded) savedColors = colors;
+      savedLoaded = true;
+      return savedColors;
+    }).catch(() => {
+      savedLoaded = true;
+      return savedColors;
+    });
+  }
+  return savedLoad;
+}
+
+function flashSaved(hex) {
+  const node = document.querySelector(`#saved-grid [data-color="${hex}"]`);
+  if (!node) return;
+  node.classList.remove("is-flash");
+  void node.offsetWidth;
+  node.classList.add("is-flash");
+}
+
+async function saveColor(hex) {
+  const color = parseHexColor(hex);
+  if (!color) return;
+  const existing = savedColors.indexOf(color);
+  if (existing >= 0) {
+    const grid = $("#saved-grid");
+    if (grid && grid.hidden) {
+      grid.hidden = false;
+      $("#saved-toggle")?.setAttribute("aria-expanded", "true");
+    }
+    flashSaved(color);
+    const recent = document.querySelector(`#recent-row [data-color="${color}"]`);
+    if (recent) {
+      recent.classList.remove("is-flash");
+      void recent.offsetWidth;
+      recent.classList.add("is-flash");
+    }
+    return;
+  }
+  savedColors.unshift(color);
+  await persistSaved();
+  renderSavedGrid();
+  toast("Saved");
+}
+
+function renderSavedGrid(grid = $("#saved-grid")) {
+  if (!grid) return;
+  grid.replaceChildren();
+  savedColors.forEach((color, index) => {
+    const button = el("button", {
+      type: "button",
+      "aria-label": `Saved color ${color}`,
+      "data-color": color,
+    });
+    button.style.background = color;
+    bindPress(button, {
+      onTap: () => {
+        const current = savedColors.indexOf(color);
+        if (current > 0) {
+          savedColors.splice(current, 1);
+          savedColors.unshift(color);
+          void persistSaved();
+          renderSavedGrid();
+        }
+        editor.setDrawingColor(color);
+      },
+      onLong: () => promptSavedDelete(index),
+    });
+    grid.append(button);
+  });
+}
+
+async function openColorMenu() {
+  await ensureSaved();
   const project = editor.project;
-  const start = type === "swatch" ? project.palette[index] : project.color;
-  const title = type === "add" ? "Add color" : "Edit color";
+  if (!project) return Promise.resolve();
+  const start = rgbToHsv(...hexToRgba(project.color).slice(0, 3));
+  const hsv = { h: start.h, s: start.s, v: start.v };
+  let gestureBase = null;
   return openModal({
-    title,
-    build(body, finish) {
-      const picker = el("input", { type: "color", value: start, "aria-label": "Color" });
+    title: "Color",
+    cancel: "Done",
+    build(body) {
+      const wheel = el("canvas", { id: "color-wheel", width: "280", height: "280" });
+      const slider = el("input", {
+        id: "color-value",
+        type: "range",
+        min: "0",
+        max: "100",
+        step: "1",
+        value: String(Math.round(hsv.v * 100)),
+        "aria-label": "Brightness",
+      });
       const hex = el("input", {
         type: "text",
         class: "text-input",
-        value: start,
+        value: project.color,
         maxlength: "7",
         autocapitalize: "off",
         spellcheck: "false",
         "aria-label": "Hex color",
       });
-      picker.addEventListener("input", () => {
-        hex.value = picker.value;
+      const grid = el("div", { id: "saved-grid", class: "saved-grid", hidden: true });
+      const deleteBar = el("div", { id: "saved-delete", class: "saved-delete", hidden: true });
+      const restoreSaved = () => {
+        if (!undoSaved) return;
+        savedColors.splice(undoSaved.index, 0, undoSaved.color);
+        undoSaved = null;
+        deleteBar.hidden = true;
+        void persistSaved();
+        renderSavedGrid();
+      };
+      promptSavedDelete = (index) => {
+        deleteBar.hidden = false;
+        deleteBar.replaceChildren(el("button", {
+          type: "button",
+          class: "danger",
+          text: "Delete",
+          onclick: () => {
+            const removed = savedColors[index];
+            if (!removed) return;
+            savedColors.splice(index, 1);
+            undoSaved = { color: removed, index };
+            void persistSaved();
+            renderSavedGrid();
+            deleteBar.replaceChildren(
+              el("span", { text: "Deleted" }),
+              el("button", { type: "button", text: "Undo", onclick: restoreSaved }),
+            );
+            toast("Deleted,", { label: "Undo", run: restoreSaved });
+          },
+        }));
+      };
+      const savedToggle = el("button", {
+        type: "button",
+        text: "Saved colors",
+        "aria-expanded": "false",
+        onclick: () => {
+          const open = grid.hidden;
+          grid.hidden = !open;
+          savedToggle.setAttribute("aria-expanded", open ? "true" : "false");
+          if (!open) deleteBar.hidden = true;
+        },
       });
+
+      function currentHex() {
+        return rgbaToHex(...hsvToRgb(hsv.h, hsv.s, hsv.v));
+      }
+
+      function paintWheel() {
+        const size = wheel.width;
+        const context = wheel.getContext("2d");
+        const image = context.createImageData(size, size);
+        const center = (size - 1) / 2;
+        const radius = size / 2 - 2;
+        const pixels = image.data;
+        for (let y = 0; y < size; y += 1) {
+          for (let x = 0; x < size; x += 1) {
+            const dx = x - center;
+            const dy = y - center;
+            const dist = Math.hypot(dx, dy);
+            const index = (y * size + x) * 4;
+            if (dist > radius) {
+              pixels[index + 3] = 0;
+              continue;
+            }
+            let hue = (Math.atan2(dy, dx) * 180) / Math.PI;
+            if (hue < 0) hue += 360;
+            const [r, g, b] = hsvToRgb(hue, dist / radius, 1);
+            pixels[index] = r;
+            pixels[index + 1] = g;
+            pixels[index + 2] = b;
+            pixels[index + 3] = 255;
+          }
+        }
+        context.putImageData(image, 0, 0);
+        const markerX = center + Math.cos((hsv.h * Math.PI) / 180) * hsv.s * radius;
+        const markerY = center + Math.sin((hsv.h * Math.PI) / 180) * hsv.s * radius;
+        context.beginPath();
+        context.arc(markerX, markerY, 8, 0, Math.PI * 2);
+        context.strokeStyle = "#fff8ea";
+        context.lineWidth = 3;
+        context.stroke();
+        context.beginPath();
+        context.arc(markerX, markerY, 8, 0, Math.PI * 2);
+        context.strokeStyle = "#1c140f";
+        context.lineWidth = 1.5;
+        context.stroke();
+      }
+
+      function applyLive(color, from) {
+        const parsed = parseHexColor(color);
+        if (!parsed) return;
+        if (!gestureBase) gestureBase = editor.project.recent.slice();
+        if (from !== "hex") hex.value = parsed;
+        if (from === "hex") {
+          const [r, g, b] = hexToRgba(parsed);
+          const next = rgbToHsv(r, g, b);
+          hsv.h = next.h;
+          hsv.s = next.s;
+          hsv.v = next.v;
+        }
+        if (from !== "slider") slider.value = String(Math.round(hsv.v * 100));
+        paintWheel();
+        editor.previewDrawingColor(parsed, gestureBase || editor.project.recent);
+      }
+
+      function colorAt(event) {
+        const rect = wheel.getBoundingClientRect();
+        const x = ((event.clientX - rect.left) / rect.width) * wheel.width;
+        const y = ((event.clientY - rect.top) / rect.height) * wheel.height;
+        const center = (wheel.width - 1) / 2;
+        const radius = wheel.width / 2 - 2;
+        const dx = x - center;
+        const dy = y - center;
+        let hue = (Math.atan2(dy, dx) * 180) / Math.PI;
+        if (hue < 0) hue += 360;
+        hsv.h = hue;
+        hsv.s = Math.min(1, Math.hypot(dx, dy) / radius);
+        applyLive(currentHex(), "wheel");
+      }
+
+      wheel.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        gestureBase = editor.project.recent.slice();
+        wheel.setPointerCapture?.(event.pointerId);
+        colorAt(event);
+      }, { passive: false });
+      wheel.addEventListener("pointermove", (event) => {
+        if (!gestureBase || event.buttons === 0) return;
+        colorAt(event);
+      });
+      const endGesture = () => {
+        if (!gestureBase) return;
+        gestureBase = null;
+        editor.commitColor();
+      };
+      wheel.addEventListener("pointerup", endGesture);
+      wheel.addEventListener("pointercancel", endGesture);
+      wheel.addEventListener("contextmenu", (event) => event.preventDefault());
+
+      slider.addEventListener("pointerdown", () => {
+        gestureBase = editor.project.recent.slice();
+      });
+      slider.addEventListener("input", () => {
+        hsv.v = Number(slider.value) / 100;
+        applyLive(currentHex(), "slider");
+      });
+      slider.addEventListener("pointerup", endGesture);
+      slider.addEventListener("change", endGesture);
+
       hex.addEventListener("input", () => {
         const parsed = parseHexColor(hex.value);
-        if (parsed) picker.value = parsed;
+        if (!parsed) return;
+        gestureBase = editor.project.recent.slice();
+        const [r, g, b] = hexToRgba(parsed);
+        const next = rgbToHsv(r, g, b);
+        hsv.h = next.h;
+        hsv.s = next.s;
+        hsv.v = next.v;
+        applyLive(parsed, "hex");
+        gestureBase = null;
+        editor.commitColor();
       });
-      const save = () => {
-        const parsed = parseHexColor(hex.value);
-        if (!parsed) {
-          toast("Use a hex color like #e2a23a");
-          return;
-        }
-        finish(parsed);
-      };
+
       body.append(
-        el("div", { class: "color-fields" }, [picker, hex]),
+        el("div", { class: "wheel-wrap" }, [wheel]),
+        el("label", { class: "fps", text: "Brightness" }, [slider]),
+        hex,
         el("button", {
           type: "button",
           class: "primary",
-          text: type === "add" ? "Add swatch" : "Save color",
-          onclick: save,
+          text: "Save current color",
+          onclick: () => { void saveColor(editor.project.color); },
+        }),
+        savedToggle,
+        grid,
+        deleteBar,
+        el("p", { class: "hint", text: "Saved colors are shared by every sprite on this device." }),
+        el("button", {
+          type: "button",
+          text: "Import to Saved colors",
+          onclick: () => { $("#pal-file").click(); },
+        }),
+        el("button", {
+          type: "button",
+          text: "Export Saved colors (.hex)",
+          onclick: () => { void exportSaved("hex"); },
+        }),
+        el("button", {
+          type: "button",
+          text: "Export Saved colors (GPL)",
+          onclick: () => { void exportSaved("gpl"); },
         }),
       );
-      if (type === "swatch") {
-        body.append(el("button", {
-          type: "button",
-          class: "danger",
-          text: "Delete swatch",
-          disabled: project.palette.length <= 1,
-          onclick: () => finish("delete"),
-        }));
-      }
+      paintWheel();
+      renderSavedGrid(grid);
     },
   });
+}
+
+async function exportSaved(ext) {
+  const text = ext === "gpl" ? toGpl(savedColors, "Saved colors") : toHexFile(savedColors);
+  const filename = paletteFilename(editor.project, ext);
+  const result = await shareText(text, filename);
+  if (result !== "aborted") toast(result === "shared" ? `Shared ${filename}` : `Saved ${filename}`);
 }
 
 async function openExport() {
@@ -900,25 +1192,9 @@ function bind() {
             setTimeout(() => finish(null), 0);
           },
         });
-        const paletteItem = (text, ext) => el("button", {
-          type: "button",
-          text,
-          onclick: () => {
-            const current = editor.project;
-            const filename = paletteFilename(current, ext);
-            const textBody = ext === "gpl" ? toGpl(current.palette, current.name) : toHexFile(current.palette);
-            void shareText(textBody, filename).then((result) => {
-              if (result !== "aborted") toast(result === "shared" ? `Shared ${filename}` : `Saved ${filename}`);
-            });
-            finish(null);
-          },
-        });
         body.append(
           item("Export PNG", "export"),
           fileItem("Import PNG", "png-file"),
-          paletteItem("Export palette (.hex)", "hex"),
-          paletteItem("Export palette (GPL)", "gpl"),
-          fileItem("Import palette", "pal-file"),
           item("All sprites", "home"),
         );
       },
@@ -949,8 +1225,20 @@ function bind() {
     if (!file || !editor.project) return;
     const text = await file.text();
     const colors = parsePaletteFile(text, file.name);
-    const count = editor.importPalette(colors);
-    toast(count ? `Imported ${count} colors` : "No colors found in that file");
+    if (!colors.length) {
+      toast("No colors found in that file");
+      return;
+    }
+    for (const color of [...colors].reverse()) {
+      if (!savedColors.includes(color)) savedColors.unshift(color);
+    }
+    await persistSaved();
+    const grid = $("#saved-grid");
+    if (grid) {
+      grid.hidden = false;
+      renderSavedGrid();
+    }
+    toast(`Imported ${colors.length} colors`);
   });
 
   for (const button of document.querySelectorAll("[data-tool]")) {
@@ -1001,22 +1289,6 @@ function bind() {
       markDirty();
     });
   }
-
-  $("#add-color").addEventListener("click", async () => {
-    const color = await openColorEditor({ type: "add" });
-    if (!color || color === "delete") return;
-    if (!editor.addSwatch(color)) toast("The palette is full");
-  });
-  $("#current-color").addEventListener("click", async () => {
-    const project = editor.project;
-    if (!project) return;
-    if (project.swatch >= 0) {
-      await editSwatch(project.swatch);
-      return;
-    }
-    const color = await openColorEditor({ type: "loose" });
-    if (color && color !== "delete") editor.setDrawingColor(color);
-  });
 
   $("#frame-add").addEventListener("click", () => {
     if (!editor.addFrame()) toast("A sprite can hold 128 frames");
@@ -1084,6 +1356,7 @@ async function boot() {
   history.replaceState({ screen: "home" }, "");
   loadChrome();
   applyChrome();
+  void ensureSaved();
   syncViewport();
   window.visualViewport?.addEventListener("resize", syncViewport);
   window.visualViewport?.addEventListener("scroll", syncViewport);
@@ -1094,7 +1367,12 @@ async function boot() {
     navigator.serviceWorker.register("./sw.js", { scope: "./", updateViaCache: "none" }).catch(() => {});
   }
   if (new URLSearchParams(location.search).has("debug")) {
-    window.__spritewell = { editor, flush, get playing() { return playing; } };
+    window.__spritewell = {
+      editor,
+      flush,
+      get playing() { return playing; },
+      get saved() { return savedColors.slice(); },
+    };
   }
   await renderHome();
 }

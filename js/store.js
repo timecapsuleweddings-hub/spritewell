@@ -1,14 +1,17 @@
 // Autosave. Each project is one IndexedDB record; pixel buffers are stored as-is.
 // If IndexedDB is unavailable, the session falls back to memory so drawing still works.
 
+import { parseHexColor } from "./pixels.js";
 import { cloneProject, normalizeProject } from "./project.js";
 
 const DB_NAME = "spritewell";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE = "projects";
+const SAVED = "savedColors";
 
 let db = null;
 let memory = null;
+let memorySaved = [];
 let opening = null;
 
 function openDb() {
@@ -29,6 +32,9 @@ function openDb() {
       const database = request.result;
       if (!database.objectStoreNames.contains(STORE)) {
         database.createObjectStore(STORE, { keyPath: "id" });
+      }
+      if (!database.objectStoreNames.contains(SAVED)) {
+        database.createObjectStore(SAVED, { keyPath: "id" });
       }
     };
     request.onsuccess = () => {
@@ -96,6 +102,47 @@ function readAll() {
     request.onsuccess = () => resolve(request.result || []);
     request.onerror = () => reject(request.error);
   });
+}
+
+function cleanSaved(colors) {
+  const next = [];
+  for (const color of colors || []) {
+    const hex = parseHexColor(color);
+    if (hex && !next.includes(hex)) next.push(hex);
+    if (next.length === 256) break;
+  }
+  return next;
+}
+
+function writeSaved(colors) {
+  memorySaved = colors.slice();
+  if (!db) return Promise.resolve();
+  const tx = db.transaction(SAVED, "readwrite");
+  tx.objectStore(SAVED).put({ id: "list", colors: memorySaved });
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error("save aborted"));
+  });
+}
+
+export async function loadSavedColors() {
+  await openDb();
+  if (!db) return memorySaved.slice();
+  const row = await new Promise((resolve, reject) => {
+    const tx = db.transaction(SAVED, "readonly");
+    const request = tx.objectStore(SAVED).get("list");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  memorySaved = cleanSaved(row?.colors);
+  return memorySaved.slice();
+}
+
+export function saveSavedColors(colors) {
+  const copy = cleanSaved(colors);
+  if (db || memory) return writeSaved(copy);
+  return openDb().then(() => writeSaved(copy));
 }
 
 export async function deleteProject(id) {

@@ -29,7 +29,7 @@ The service worker caches the app shell. A later visit while online refreshes th
 
 - New-sprite sizes: 8×8, 16×16, 16×32, 32×32, 32×48, 48×48, 64×64, or a custom size up to 256.
 - Touch drawing: pencil, eraser, flood fill, eyedropper, line, and rectangle (outline or solid). One finger draws. Two fingers pinch-zoom and pan, and a second finger cancels the stroke instead of painting it. The pixel grid can be turned off.
-- Palette with add, edit, and delete, a recent-colors row, and import/export of `.hex` and GIMP `.gpl` files.
+- Each sprite keeps five recent colors. The leftmost button opens a color wheel; the other five are the colors you used last, and the first of those is the one you draw with. Saved colors are shared by every sprite on the device, with `.hex` and GPL import and export.
 - Undo and redo.
 - Frames: add, copy, delete, and move earlier or later, in one scrolling row. Onion skin (on the tool row) shows the previous frame. The animation preview is a small thumbnail on the canvas that loops at 1–24 FPS; tap it for play, FPS, and 1×/2×/4×.
 - The header, palette, and frames each fold down to a slim bar. Focus hides everything except the canvas and the tool row. Those choices are remembered on the device, and the tool row stays above the system navigation bar.

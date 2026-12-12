@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { createHistory } from "../js/history.js";
 import { parsePaletteFile, toGpl, toHexFile } from "../js/palette-file.js";
+import { DEFAULT_RECENTS, frequentColors, promoteRecent } from "../js/colors.js";
 import {
   floodFill,
   hexToRgba,
@@ -87,6 +88,27 @@ test("filenames carry frame size and count", () => {
   assert.equal(sheetFilename({ ...project, name: "walk" }, 1), "walk_16x32_4f.png");
   assert.equal(frameFilename({ ...project, name: "walk" }, 2, 1), "walk_16x32_f3.png");
   assert.equal(sheetFilename({ ...project, name: "walk" }, 2), "walk_32x64_4f.png");
+});
+
+test("recent colors move to the front without duplicates", () => {
+  const start = ["#000000", "#ffffff", "#e23d28", "#3d8c3a", "#2f6fdb"];
+  assert.deepEqual(promoteRecent(start, "#3d8c3a"), ["#3d8c3a", "#000000", "#ffffff", "#e23d28", "#2f6fdb"]);
+  assert.equal(promoteRecent(start, "#112233").length, 5);
+  assert.equal(promoteRecent(start, "#112233")[0], "#112233");
+  assert.equal(promoteRecent(start, "#112233").includes("#2f6fdb"), false);
+});
+
+test("sprites without recents seed from opaque pixels", () => {
+  const frame = new Uint8ClampedArray(2 * 2 * 4);
+  frame.set([0, 0, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 255, 255]);
+  assert.deepEqual(frequentColors([frame]), ["#ff0000", "#0000ff"]);
+  const seeded = normalizeProject({ width: 2, height: 2, frames: [frame], recent: [] });
+  assert.equal(seeded.recent[0], "#ff0000");
+  assert.equal(seeded.color, "#ff0000");
+  assert.equal(seeded.recent.length, 5);
+  const blank = normalizeProject({ width: 2, height: 2, frames: [new Uint8ClampedArray(16)] });
+  assert.deepEqual(blank.recent, DEFAULT_RECENTS);
+  assert.equal(blank.color, "#000000");
 });
 
 test("projects drop corrupt frames and clamp playback", () => {

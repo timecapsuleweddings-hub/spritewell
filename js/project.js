@@ -1,5 +1,6 @@
 // A project is one sprite: shared frame size, a list of RGBA frames, and a palette.
 
+import { DEFAULT_RECENTS, resolveRecents } from "./colors.js";
 import { MAX_EDGE, blankFrame, clamp, parseHexColor } from "./pixels.js";
 
 export const DEFAULT_PALETTE = [
@@ -49,10 +50,10 @@ export function createProject({ name = "sprite", width = 16, height = 32 } = {})
     height: h,
     frames: [blankFrame(w, h)],
     active: 0,
-    palette: DEFAULT_PALETTE.slice(),
-    recent: [],
-    color: DEFAULT_PALETTE[0],
-    swatch: 0,
+    palette: [],
+    recent: DEFAULT_RECENTS.slice(),
+    color: DEFAULT_RECENTS[0],
+    swatch: -1,
     grid: true,
     onion: false,
     fps: 8,
@@ -77,21 +78,9 @@ export function normalizeProject(raw) {
   const palette = [];
   for (const color of raw?.palette || []) {
     const hex = parseHexColor(color);
-    if (hex) palette.push(hex);
+    if (hex && !palette.includes(hex)) palette.push(hex);
   }
-  if (!palette.length) palette.push(...DEFAULT_PALETTE);
-
-  const recent = [];
-  for (const color of raw?.recent || []) {
-    const hex = parseHexColor(color);
-    if (hex && !recent.includes(hex)) recent.push(hex);
-    if (recent.length === 8) break;
-  }
-
-  let color = parseHexColor(raw?.color) || palette[0];
-  let swatch = Number.isInteger(raw?.swatch) ? raw.swatch : palette.indexOf(color);
-  if (swatch < -1 || swatch >= palette.length) swatch = palette.indexOf(color);
-  if (swatch < 0) swatch = -1;
+  const resolved = resolveRecents(raw?.recent, frames, raw?.color);
 
   const scale = SCALES.has(raw?.previewScale) ? raw.previewScale : 2;
   const now = Date.now();
@@ -105,9 +94,9 @@ export function normalizeProject(raw) {
     frames,
     active: clamp(Math.round(Number(raw?.active) || 0), 0, frames.length - 1),
     palette,
-    recent,
-    color,
-    swatch,
+    recent: resolved.recent,
+    color: resolved.color || resolved.recent[0],
+    swatch: -1,
     grid: raw?.grid !== false,
     onion: raw?.onion === true,
     fps: clamp(Math.round(Number(raw?.fps) || 8), 1, 24),
