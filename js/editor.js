@@ -15,6 +15,7 @@ import {
   hexToRgba,
   linePoints,
   moveSelection,
+  opaqueBounds,
   parseHexColor,
   rgbaToHex,
   samePixels,
@@ -479,6 +480,30 @@ export function createEditor(canvas, onChange) {
     paint();
   }
 
+  function adoptSelection() {
+    if (!selection) return;
+    const bounds = opaqueBounds(
+      project.frames[selection.index],
+      project.width,
+      project.height,
+      selection,
+    );
+    if (!bounds) {
+      selection = null;
+      stopAnts();
+      return;
+    }
+    selection = {
+      index: selection.index,
+      ...bounds,
+      floating: false,
+      dx: 0,
+      dy: 0,
+      before: null,
+    };
+    ensureAnts();
+  }
+
   function endSelect() {
     const gesture = selectGesture;
     selectGesture = null;
@@ -497,7 +522,7 @@ export function createEditor(canvas, onChange) {
     }
     const dragged = selection && selection !== gesture.previous;
     if (dragged) {
-      ensureAnts();
+      adoptSelection();
       paint();
       return;
     }
@@ -522,7 +547,7 @@ export function createEditor(canvas, onChange) {
         dy: 0,
         before: null,
       };
-      ensureAnts();
+      adoptSelection();
     }
     paint();
   }

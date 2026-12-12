@@ -13,6 +13,7 @@ import {
   hexToRgba,
   linePoints,
   moveSelection,
+  opaqueBounds,
   parseHexColor,
   rectPoints,
   samePixels,
@@ -240,6 +241,74 @@ test("a selection move lifts pixels, clips the edge, and undoes in one step", as
   assert.equal(editor.redo(), true);
   assert.deepEqual(getPixel(project.frames[0], 8, 8, 1, 3), red);
   assert.deepEqual(getPixel(project.frames[0], 8, 8, 2, 3), blue);
+  editor.setTool("pencil");
+});
+
+test("a selection ignores transparent pixels, trims to opaque ones, and undoes cleanly", async () => {
+  const width = 8;
+  const height = 4;
+  const frame = blankFrame(width, height);
+  const red = [220, 32, 32, 255];
+  const blue = [32, 96, 220, 255];
+  setPixel(frame, width, height, 0, 0, red);
+  setPixel(frame, width, height, 0, 1, red);
+  setPixel(frame, width, height, 1, 1, red);
+  setPixel(frame, width, height, 3, 0, blue);
+  const loose = { x: 0, y: 0, w: 3, h: 3 };
+  assert.deepEqual(opaqueBounds(frame, width, height, loose), { x: 0, y: 0, w: 2, h: 2 });
+  assert.equal(opaqueBounds(frame, width, height, { x: 5, y: 0, w: 2, h: 2 }), null);
+  const moved = moveSelection(frame, width, height, loose, 2, 0);
+  assert.deepEqual(getPixel(moved, width, height, 3, 0), blue);
+  assert.deepEqual(getPixel(moved, width, height, 2, 0), red);
+  assert.equal(getPixel(moved, width, height, 0, 0)[3], 0);
+  assert.equal(getPixel(moved, width, height, 1, 0)[3], 0);
+
+  installEditorDom();
+  const canvas = fakeCanvas();
+  const editor = createEditor(canvas, () => {});
+  const project = createProject({ width: 8, height: 8 });
+  const sprite = project.frames[0];
+  setPixel(sprite, 8, 8, 1, 1, red);
+  setPixel(sprite, 8, 8, 1, 2, red);
+  setPixel(sprite, 8, 8, 2, 2, red);
+  setPixel(sprite, 8, 8, 5, 1, blue);
+  const original = sprite.slice();
+  editor.setProject(project);
+  editor.fit();
+  editor.setTool("select");
+  const at = (px, py) => ({ x: 16 + (px + 0.5) * 16, y: 16 + (py + 0.5) * 16 });
+  pointer(canvas, "pointerdown", at(5, 5).x, at(5, 5).y);
+  pointer(canvas, "pointermove", at(6, 6).x, at(6, 6).y);
+  pointer(canvas, "pointerup", at(6, 6).x, at(6, 6).y);
+  pointer(canvas, "pointerdown", at(5, 5).x, at(5, 5).y);
+  pointer(canvas, "pointermove", at(1, 1).x, at(1, 1).y);
+  pointer(canvas, "pointerup", at(1, 1).x, at(1, 1).y);
+  pointer(canvas, "pointerdown", at(1, 1).x, at(1, 1).y);
+  pointer(canvas, "pointermove", at(1, 3).x, at(1, 3).y);
+  pointer(canvas, "pointerup", at(1, 3).x, at(1, 3).y);
+  assert.deepEqual(getPixel(project.frames[0], 8, 8, 1, 3), red);
+
+  editor.undo();
+  assert.equal(samePixels(project.frames[0], original), true);
+  pointer(canvas, "pointerdown", at(0, 0).x, at(0, 0).y);
+  pointer(canvas, "pointermove", at(3, 3).x, at(3, 3).y);
+  pointer(canvas, "pointerup", at(3, 3).x, at(3, 3).y);
+  pointer(canvas, "pointerdown", at(3, 3).x, at(3, 3).y);
+  pointer(canvas, "pointermove", at(3, 5).x, at(3, 5).y);
+  assert.equal(getPixel(project.frames[0], 8, 8, 1, 1)[3], 255);
+  pointer(canvas, "pointerup", at(3, 5).x, at(3, 5).y);
+  pointer(canvas, "pointerdown", at(0, 0).x, at(0, 0).y);
+  pointer(canvas, "pointermove", at(3, 3).x, at(3, 3).y);
+  pointer(canvas, "pointerup", at(3, 3).x, at(3, 3).y);
+  pointer(canvas, "pointerdown", at(1, 1).x, at(1, 1).y);
+  pointer(canvas, "pointermove", at(4, 1).x, at(4, 1).y);
+  assert.deepEqual(getPixel(project.frames[0], 8, 8, 5, 1), blue);
+  assert.equal(getPixel(project.frames[0], 8, 8, 1, 1)[3], 0);
+  pointer(canvas, "pointerup", at(4, 1).x, at(4, 1).y);
+  assert.deepEqual(getPixel(project.frames[0], 8, 8, 5, 1), blue);
+  assert.equal(editor.undo(), true);
+  assert.equal(samePixels(project.frames[0], original), true);
+  assert.equal(editor.canUndo, false);
   editor.setTool("pencil");
 });
 

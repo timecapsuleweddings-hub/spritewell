@@ -28,7 +28,7 @@ The service worker caches the app shell. A later visit while online refreshes th
 ## Features
 
 - New-sprite sizes: 8×8, 16×16, 16×32, 32×32, 32×48, 48×48, 64×64, or a custom size up to 256.
-- Touch drawing: pencil, eyedropper, eraser, flood fill, and select, plus undo and redo on one row. Select drags a rectangle on the current frame and moves those pixels; each move is one undo. Holding a finger still fits the sprite. One finger draws. Two fingers pinch-zoom and pan, and a second finger cancels the stroke instead of painting it. The pixel grid stays on.
+- Touch drawing: pencil, eyedropper, eraser, flood fill, and select, plus undo and redo on one row. Select drags a rectangle and moves the opaque pixels inside it. Empty pixels stay where they are, and each move is one undo. Holding a finger still fits the sprite. One finger draws. Two fingers pinch-zoom and pan, and a second finger cancels the stroke instead of painting it. The pixel grid stays on.
 - Each sprite keeps five recent colors. The leftmost button opens a color wheel; the other five are the colors you used last, and the first of those is the one you draw with. Saved colors are shared by every sprite on the device, with `.hex` and GPL import and export.
 - Undo and redo.
 - Frames sit on the bottom row, above the system navigation bar, with add, copy, delete, reorder, and onion skin. The animation preview is a small thumbnail on the canvas that loops at 1–24 FPS; tap it for play, FPS, and 1×/2×/4×.

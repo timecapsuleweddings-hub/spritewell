@@ -54,7 +54,31 @@ export function getPixel(data, width, height, x, y) {
   return [data[i], data[i + 1], data[i + 2], data[i + 3]];
 }
 
-// Lift the rectangle and stamp it at dx/dy. Cells that leave the frame are dropped.
+// Tight box around opaque pixels inside rect, or null when the rect is empty.
+export function opaqueBounds(data, width, height, rect) {
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  const x0 = Math.max(0, rect.x);
+  const y0 = Math.max(0, rect.y);
+  const x1 = Math.min(width, rect.x + rect.w);
+  const y1 = Math.min(height, rect.y + rect.h);
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      if (data[(y * width + x) * 4 + 3] === 0) continue;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return null;
+  return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+}
+
+// Lift opaque pixels and stamp them at dx/dy. Transparent cells stay out of the move,
+// and cells that leave the frame are dropped.
 export function moveSelection(data, width, height, rect, dx, dy) {
   const out = new Uint8ClampedArray(data);
   const x0 = rect.x;
@@ -64,20 +88,22 @@ export function moveSelection(data, width, height, rect, dx, dy) {
   for (let y = y0; y < y1; y += 1) {
     for (let x = x0; x < x1; x += 1) {
       if (x < 0 || y < 0 || x >= width || y >= height) continue;
-      const i = (y * width + x) * 4;
-      out[i] = 0;
-      out[i + 1] = 0;
-      out[i + 2] = 0;
-      out[i + 3] = 0;
+      const s = (y * width + x) * 4;
+      if (data[s + 3] === 0) continue;
+      out[s] = 0;
+      out[s + 1] = 0;
+      out[s + 2] = 0;
+      out[s + 3] = 0;
     }
   }
   for (let y = y0; y < y1; y += 1) {
     for (let x = x0; x < x1; x += 1) {
       if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      const s = (y * width + x) * 4;
+      if (data[s + 3] === 0) continue;
       const nx = x + dx;
       const ny = y + dy;
       if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-      const s = (y * width + x) * 4;
       const d = (ny * width + nx) * 4;
       out[d] = data[s];
       out[d + 1] = data[s + 1];
