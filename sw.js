@@ -1,7 +1,7 @@
 // App shell cache. Paths are relative so the site works on GitHub project pages.
 // Network first, then cache, so a reload picks up edits and the app still opens offline.
 
-const CACHE = "spritewell-v5";
+const CACHE = "spritewell-v6";
 const ASSETS = [
   "./",
   "./index.html",

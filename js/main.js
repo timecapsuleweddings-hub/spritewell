@@ -320,6 +320,7 @@ function toolLabel() {
     eraser: "Eraser",
     fill: "Fill",
     picker: "Pick",
+    select: "Select",
   };
   return names[editor.tool] || "Pencil";
 }
@@ -1273,7 +1274,6 @@ function bind() {
   }
   $("#undo").addEventListener("click", () => editor.undo());
   $("#redo").addEventListener("click", () => editor.redo());
-  $("#fit").addEventListener("click", () => editor.fit());
   $("#onion").addEventListener("click", () => editor.toggleOnion());
   $("#play").addEventListener("click", togglePlay);
   $("#preview-toggle").addEventListener("click", () => {
@@ -1333,7 +1333,7 @@ function bind() {
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const tools = { b: "pencil", e: "eraser", f: "fill", i: "picker" };
+    const tools = { b: "pencil", e: "eraser", f: "fill", i: "picker", s: "select" };
     if (tools[key]) editor.setTool(tools[key]);
     else if (key === "[") editor.selectFrame(editor.project.active - 1);
     else if (key === "]") editor.selectFrame(editor.project.active + 1);

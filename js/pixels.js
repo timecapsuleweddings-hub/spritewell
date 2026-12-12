@@ -54,6 +54,40 @@ export function getPixel(data, width, height, x, y) {
   return [data[i], data[i + 1], data[i + 2], data[i + 3]];
 }
 
+// Lift the rectangle and stamp it at dx/dy. Cells that leave the frame are dropped.
+export function moveSelection(data, width, height, rect, dx, dy) {
+  const out = new Uint8ClampedArray(data);
+  const x0 = rect.x;
+  const y0 = rect.y;
+  const x1 = rect.x + rect.w;
+  const y1 = rect.y + rect.h;
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      const i = (y * width + x) * 4;
+      out[i] = 0;
+      out[i + 1] = 0;
+      out[i + 2] = 0;
+      out[i + 3] = 0;
+    }
+  }
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const s = (y * width + x) * 4;
+      const d = (ny * width + nx) * 4;
+      out[d] = data[s];
+      out[d + 1] = data[s + 1];
+      out[d + 2] = data[s + 2];
+      out[d + 3] = data[s + 3];
+    }
+  }
+  return out;
+}
+
 export function samePixels(a, b) {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;

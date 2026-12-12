@@ -418,6 +418,12 @@ button[aria-pressed="true"] {
   touch-action: none;
   display: block;
 }
+#view.is-fit-pulse { animation: fit-pulse 480ms ease-out; }
+@keyframes fit-pulse {
+  0% { box-shadow: inset 0 0 0 0 rgba(243, 197, 106, 0); }
+  35% { box-shadow: inset 0 0 0 4px rgba(243, 197, 106, 0.95); }
+  100% { box-shadow: inset 0 0 0 0 rgba(243, 197, 106, 0); }
+}
 
 .frames {
   display: flex;

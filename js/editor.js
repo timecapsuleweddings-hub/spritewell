@@ -1,6 +1,7 @@
 // Drawing surface.
 // One finger paints. Two fingers zoom and pan, and never leave a stroke behind.
-// Zoom snaps so each sprite pixel lands on whole device pixels.
+// A finger that stays still fits the sprite. Zoom snaps so each sprite pixel
+// lands on whole device pixels.
 
 import { promoteRecent } from "./colors.js";
 import { createHistory } from "./history.js";
@@ -13,6 +14,7 @@ import {
   getPixel,
   hexToRgba,
   linePoints,
+  moveSelection,
   parseHexColor,
   rgbaToHex,
   samePixels,
@@ -42,6 +44,13 @@ export function createEditor(canvas, onChange) {
   let gesturing = false;
   let blockDraw = false;
   let gesture = null;
+  let selection = null;
+  let selectGesture = null;
+  let ants = 0;
+  let antsTimer = 0;
+  let holdTimer = 0;
+  let holdOrigin = null;
+  let holdConsumed = false;
 
   function emit(type) {
     onChange?.(type);
@@ -76,11 +85,12 @@ export function createEditor(canvas, onChange) {
 
     strokeBorder(context, origin);
     if (zoom >= 4) strokeGrid(context, origin);
+    strokeSelection(context, origin);
   }
 
   function syncCanvasSize() {
     const rect = canvas.getBoundingClientRect();
-    const raw = window.devicePixelRatio || 1;
+    const raw = globalThis.devicePixelRatio || 1;
     const longest = Math.max(rect.width, rect.height, 1);
     dpr = Math.min(raw, 4096 / longest);
     const width = Math.max(1, Math.round(rect.width * dpr));
@@ -148,6 +158,61 @@ export function createEditor(canvas, onChange) {
     for (let y = 1; y < project.height; y += 1) {
       context.fillRect(origin.x, Math.round((origin.y + y * zoom) * dpr) / dpr, origin.dw, t);
     }
+  }
+
+  function shownRect() {
+    if (!selection) return null;
+    return {
+      x: selection.x + (selection.floating ? selection.dx : 0),
+      y: selection.y + (selection.floating ? selection.dy : 0),
+      w: selection.w,
+      h: selection.h,
+    };
+  }
+
+  function strokeSelection(context, origin) {
+    const rect = selection && selection.index === project.active ? shownRect() : null;
+    if (!rect) return;
+    const left = origin.x + rect.x * zoom;
+    const top = origin.y + rect.y * zoom;
+    const dw = rect.w * zoom;
+    const dh = rect.h * zoom;
+    const dash = Math.max(3, zoom * 0.45);
+    context.save();
+    context.beginPath();
+    context.rect(origin.x, origin.y, origin.dw, origin.dh);
+    context.clip();
+    context.setLineDash([dash, dash]);
+    context.lineWidth = Math.max(1, Math.min(2, zoom / 8));
+    const inset = context.lineWidth;
+    const rw = Math.max(0, dw - inset);
+    const rh = Math.max(0, dh - inset);
+    context.lineDashOffset = -ants;
+    context.strokeStyle = "#fff8ea";
+    context.strokeRect(left + inset / 2, top + inset / 2, rw, rh);
+    context.lineDashOffset = -ants + dash;
+    context.strokeStyle = "#1c140f";
+    context.strokeRect(left + inset / 2, top + inset / 2, rw, rh);
+    context.restore();
+  }
+
+  function ensureAnts() {
+    if (antsTimer || !selection) return;
+    const id = globalThis.setInterval(() => {
+      if (!selection) {
+        stopAnts();
+        return;
+      }
+      ants = (ants + 1) % 16;
+      paint();
+    }, 90);
+    if (id && typeof id.unref === "function") id.unref();
+    antsTimer = id;
+  }
+
+  function stopAnts() {
+    if (antsTimer) globalThis.clearInterval(antsTimer);
+    antsTimer = 0;
   }
 
   function locate(clientX, clientY) {
@@ -273,7 +338,200 @@ export function createEditor(canvas, onChange) {
     return setPixel(data, project.width, project.height, x, y, color);
   }
 
+  function clipRect(rect) {
+    const x0 = Math.max(0, rect.x);
+    const y0 = Math.max(0, rect.y);
+    const x1 = Math.min(project.width, rect.x + rect.w);
+    const y1 = Math.min(project.height, rect.y + rect.h);
+    if (x1 <= x0 || y1 <= y0) return null;
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  function hitSelection(px, py) {
+    const rect = shownRect();
+    if (!rect || selection.index !== project.active) return false;
+    return px >= rect.x && py >= rect.y && px < rect.x + rect.w && py < rect.y + rect.h;
+  }
+
+  function finishMove() {
+    if (!selection?.before) return false;
+    const after = project.frames[selection.index];
+    const changed = selection.floating && !samePixels(selection.before, after);
+    const index = selection.index;
+    const before = selection.before;
+    const dropped = clipRect({
+      x: selection.x + selection.dx,
+      y: selection.y + selection.dy,
+      w: selection.w,
+      h: selection.h,
+    });
+    if (dropped) {
+      selection = {
+        index,
+        ...dropped,
+        floating: false,
+        dx: 0,
+        dy: 0,
+        before: null,
+      };
+      ensureAnts();
+    } else {
+      selection = null;
+      stopAnts();
+    }
+    if (changed) {
+      history.push({
+        kind: "pixels",
+        index,
+        before,
+        after: after.slice(),
+      });
+    }
+    return changed;
+  }
+
+  function dropSelection(commit) {
+    let changed = false;
+    if (selection?.floating && selection.before) {
+      if (commit) changed = finishMove();
+      else project.frames[selection.index] = selection.before.slice();
+    }
+    selectGesture = null;
+    selection = null;
+    stopAnts();
+    return changed;
+  }
+
+  function abortSelectGesture() {
+    if (!selectGesture) return;
+    if (selectGesture.kind === "move" && selectGesture.before && selection) {
+      project.frames[selection.index] = selectGesture.before.slice();
+      selection.floating = false;
+      selection.dx = 0;
+      selection.dy = 0;
+      selection.before = null;
+    } else if (selectGesture.kind === "new") {
+      selection = selectGesture.previous || null;
+    }
+    selectGesture = null;
+    if (selection) ensureAnts();
+    else stopAnts();
+    paint();
+    emit("live");
+  }
+
+  function startSelect(point) {
+    if (selection && selection.index !== project.active) dropSelection(true);
+    if (selection && hitSelection(point.px, point.py)) {
+      selectGesture = {
+        kind: "move",
+        ax: point.px,
+        ay: point.py,
+        before: project.frames[project.active].slice(),
+      };
+      selection.dx = 0;
+      selection.dy = 0;
+      selection.floating = false;
+      selection.before = selectGesture.before;
+      return;
+    }
+    selectGesture = {
+      kind: "new",
+      ax: point.px,
+      ay: point.py,
+      previous: selection,
+    };
+  }
+
+  function moveSelect(point) {
+    if (!selectGesture) return;
+    if (selectGesture.kind === "move") {
+      const dx = point.px - selectGesture.ax;
+      const dy = point.py - selectGesture.ay;
+      selection.dx = dx;
+      selection.dy = dy;
+      selection.floating = dx !== 0 || dy !== 0;
+      project.frames[selection.index] = selection.floating
+        ? moveSelection(selectGesture.before, project.width, project.height, selection, dx, dy)
+        : selectGesture.before.slice();
+      paint();
+      emit("live");
+      return;
+    }
+    if (point.px === selectGesture.ax && point.py === selectGesture.ay) return;
+    const rect = clipRect({
+      x: Math.min(selectGesture.ax, point.px),
+      y: Math.min(selectGesture.ay, point.py),
+      w: Math.abs(point.px - selectGesture.ax) + 1,
+      h: Math.abs(point.py - selectGesture.ay) + 1,
+    });
+    if (!rect) return;
+    selection = {
+      index: project.active,
+      ...rect,
+      floating: false,
+      dx: 0,
+      dy: 0,
+      before: null,
+    };
+    selectGesture.previous = null;
+    ensureAnts();
+    paint();
+  }
+
+  function endSelect() {
+    const gesture = selectGesture;
+    selectGesture = null;
+    if (!gesture) return;
+    if (gesture.kind === "move") {
+      if (selection?.floating) {
+        const changed = finishMove();
+        paint();
+        emit(changed ? "change" : "live");
+      } else if (selection) {
+        selection.before = null;
+        selection.dx = 0;
+        selection.dy = 0;
+      }
+      return;
+    }
+    const dragged = selection && selection !== gesture.previous;
+    if (dragged) {
+      ensureAnts();
+      paint();
+      return;
+    }
+    if (gesture.previous) {
+      selection = null;
+      stopAnts();
+      paint();
+      return;
+    }
+    if (
+      gesture.ax >= 0 && gesture.ay >= 0
+      && gesture.ax < project.width && gesture.ay < project.height
+    ) {
+      selection = {
+        index: project.active,
+        x: gesture.ax,
+        y: gesture.ay,
+        w: 1,
+        h: 1,
+        floating: false,
+        dx: 0,
+        dy: 0,
+        before: null,
+      };
+      ensureAnts();
+    }
+    paint();
+  }
+
   function startDraw(point) {
+    if (tool === "select") {
+      startSelect(point);
+      return;
+    }
     const index = project.active;
     stroke = {
       index,
@@ -292,20 +550,22 @@ export function createEditor(canvas, onChange) {
       emit("live");
     } else if (tool === "fill") {
       const changed = floodFill(project.frames[index], project.width, project.height, point.px, point.py, ink());
-      if (changed) {
-        commitPixels();
-      } else {
-        stroke = null;
-      }
-      drawing = false;
       paint();
-      if (changed) emit("change");
+      if (changed) emit("live");
+      else {
+        stroke = null;
+        drawing = false;
+      }
     } else if (tool === "picker") {
       previewPick(point.px, point.py);
     }
   }
 
   function moveDraw(point) {
+    if (tool === "select") {
+      moveSelect(point);
+      return;
+    }
     if (!stroke) return;
     if (stroke.tool === "pencil" || stroke.tool === "eraser") {
       const color = stroke.tool === "eraser" ? ERASER : hexToRgba(project.color);
@@ -332,6 +592,11 @@ export function createEditor(canvas, onChange) {
   }
 
   function endDraw() {
+    if (tool === "select") {
+      endSelect();
+      drawing = false;
+      return;
+    }
     if (!stroke) {
       drawing = false;
       return;
@@ -437,7 +702,14 @@ export function createEditor(canvas, onChange) {
   }
 
   function undo() {
+    if (selectGesture || selection?.floating) {
+      abortSelectGesture();
+      if (stroke || drawing) cancelDraw();
+      return false;
+    }
     cancelDraw();
+    selection = null;
+    stopAnts();
     const step = history.undo();
     if (!step) return false;
     applyEntry(step.entry, step.dir);
@@ -447,7 +719,13 @@ export function createEditor(canvas, onChange) {
   }
 
   function redo() {
+    if (selectGesture || selection?.floating) {
+      abortSelectGesture();
+      return false;
+    }
     cancelDraw();
+    selection = null;
+    stopAnts();
     const step = history.redo();
     if (!step) return false;
     applyEntry(step.entry, step.dir);
@@ -465,6 +743,7 @@ export function createEditor(canvas, onChange) {
     if (!project) return;
     const next = clamp(index, 0, project.frames.length - 1);
     if (next === project.active) return;
+    dropSelection(true);
     cancelDraw();
     project.active = next;
     paint();
@@ -646,9 +925,12 @@ export function createEditor(canvas, onChange) {
   }
 
   function setTool(next) {
-    if (!["pencil", "eraser", "fill", "picker"].includes(next)) return;
+    if (!["pencil", "eraser", "fill", "picker", "select"].includes(next)) return;
+    if (next === tool) return;
     if (drawing) cancelDraw();
+    const changed = tool === "select" ? dropSelection(true) : false;
     tool = next;
+    if (changed) emit("change");
     emit("tool");
   }
 
@@ -662,11 +944,51 @@ export function createEditor(canvas, onChange) {
   }
 
   function settle() {
+    clearHold();
+    holdConsumed = false;
     if (drawing || stroke) cancelDraw();
+    abortSelectGesture();
+    selection = null;
+    stopAnts();
     pointers.clear();
     gesturing = false;
     blockDraw = false;
     gesture = null;
+  }
+
+  function clearHold() {
+    if (holdTimer) globalThis.clearTimeout(holdTimer);
+    holdTimer = 0;
+    holdOrigin = null;
+  }
+
+  function pulseFit() {
+    fit();
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") navigator.vibrate(12);
+    } catch {
+      // A browser can refuse vibration outside a gesture.
+    }
+    if (!canvas.classList) return;
+    canvas.classList.remove("is-fit-pulse");
+    void canvas.offsetWidth;
+    canvas.classList.add("is-fit-pulse");
+  }
+
+  function fireHold() {
+    holdTimer = 0;
+    if (!holdOrigin || pointers.size !== 1 || gesturing) return;
+    holdConsumed = true;
+    if (stroke || drawing) cancelDraw();
+    abortSelectGesture();
+    drawing = false;
+    pulseFit();
+  }
+
+  function armHold(event) {
+    clearHold();
+    holdOrigin = { x: event.clientX, y: event.clientY };
+    holdTimer = globalThis.setTimeout(fireHold, 500);
   }
 
   function onPointerDown(event) {
@@ -679,7 +1001,9 @@ export function createEditor(canvas, onChange) {
     }
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.size >= 2) {
+      clearHold();
       if (drawing || stroke) cancelDraw();
+      abortSelectGesture();
       blockDraw = true;
       gesturing = true;
       gesture = gestureSnapshot();
@@ -687,6 +1011,7 @@ export function createEditor(canvas, onChange) {
     }
     if (blockDraw) return;
     drawing = true;
+    armHold(event);
     startDraw(locate(event.clientX, event.clientY));
   }
 
@@ -696,6 +1021,12 @@ export function createEditor(canvas, onChange) {
     if (gesturing && pointers.size >= 2) {
       applyGesture();
       return;
+    }
+    if (holdConsumed) return;
+    if (holdOrigin) {
+      const dx = event.clientX - holdOrigin.x;
+      const dy = event.clientY - holdOrigin.y;
+      if (dx * dx + dy * dy > 36) clearHold();
     }
     if (!drawing || pointers.size !== 1) return;
     let samples = [event];
@@ -716,7 +1047,11 @@ export function createEditor(canvas, onChange) {
       gesture = null;
     }
     if (pointers.size === 0) {
-      if (drawing) endDraw();
+      const consumed = holdConsumed;
+      clearHold();
+      holdConsumed = false;
+      if (consumed) drawing = false;
+      else if (drawing) endDraw();
       blockDraw = false;
     }
   }
